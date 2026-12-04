@@ -2,7 +2,7 @@
   --bg:#000; --fg:#fff; --muted:#9ea3ad; --line:rgba(255,255,255,.14);
   --box:rgba(255,255,255,.16); --chip:rgba(255,255,255,.3);
   --wide:'Michroma',system-ui,sans-serif; --tc:'Noto Sans TC',system-ui,sans-serif;
-  --st:env(safe-area-inset-top,0px); --sb:env(safe-area-inset-bottom,0px);
+  --st:env(safe-area-inset-top,0px); --sb:env(safe-area-inset-bottom,0px); --dock-b:max(14px,calc(var(--sb) - 6px));
 }
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
@@ -34,7 +34,7 @@ img{display:block;max-width:100%}
 .cover-hint{position:fixed;left:0;right:0;bottom:calc(64px + var(--sb));text-align:center;font-size:14px;color:rgba(255,255,255,.6);z-index:5;max-width:480px;margin:0 auto;pointer-events:none}
 
 /* ---------- 列表 ---------- */
-.list-page{padding:calc(var(--st) + 28px) 24px calc(110px + var(--sb))}
+.list-page{padding:calc(var(--st) + 28px) 24px calc(var(--dock-b) + 96px)}
 .list-page h1{font-family:var(--wide);font-weight:400;font-size:24px;letter-spacing:.04em;margin-top:20px}
 .sub{font-size:14px;color:var(--muted);margin-top:8px}
 .chips{display:flex;gap:22px;margin-top:26px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
@@ -48,10 +48,22 @@ img{display:block;max-width:100%}
 .card .p{font-family:var(--wide);font-size:13px;margin-top:8px}
 .empty{color:var(--muted);font-size:15px;margin-top:40px}
 
-.tabbar{position:fixed;left:0;right:0;bottom:0;max-width:480px;margin:0 auto;display:flex;justify-content:space-around;padding:12px 10px calc(10px + var(--sb));background:rgba(0,0,0,.92);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-top:1px solid var(--line);z-index:20}
-.tabbar a{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:13px;color:var(--muted);min-width:56px}
+/* 分頁島：浮起來的玻璃膠囊，選中的那格後面有一顆亮的玻璃會滑過去（參考 iOS 26 Liquid Glass、CHANCE dock） */
+.tabbar{position:fixed;left:16px;right:16px;bottom:var(--dock-b);max-width:448px;height:64px;margin:0 auto;display:grid;grid-template-columns:repeat(4,1fr);padding:4px;border-radius:32px;z-index:20;
+  background:linear-gradient(180deg,rgba(255,255,255,.14),rgba(255,255,255,.06));border:1px solid rgba(255,255,255,.22);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 10px 30px rgba(0,0,0,.45);
+  backdrop-filter:blur(24px) saturate(180%);-webkit-backdrop-filter:blur(24px) saturate(180%)}
+.tabbar[hidden]{display:none}
+.tab-ind{position:absolute;top:4px;bottom:4px;left:4px;width:calc((100% - 8px) / 4);border-radius:28px;pointer-events:none;
+  background:linear-gradient(180deg,rgba(255,255,255,.30),rgba(255,255,255,.14));border:1px solid rgba(255,255,255,.35);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 4px 12px rgba(0,0,0,.25);
+  transform:translateX(calc(var(--i,0) * 100%));transition:transform .5s cubic-bezier(.3,1.35,.5,1),scale .5s cubic-bezier(.3,1.35,.5,1)}
+.tabbar.moving .tab-ind{scale:1.12 .92}
+.tabbar.noanim .tab-ind{transition:none}
+.tabbar a{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;font-size:12px;font-weight:500;letter-spacing:.08em;color:#8c8c8c;-webkit-tap-highlight-color:transparent;transition:color .3s}
 .tabbar a.on{color:#fff}
-.tabbar svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linejoin:round;stroke-linecap:round}
+.tabbar a:active{transform:scale(.94)}
+.tabbar svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round}
 
 /* ---------- 產品頁 ---------- */
 .pp{padding-bottom:calc(120px + var(--sb))}
@@ -136,12 +148,13 @@ img{display:block;max-width:100%}
 .done .box span:first-child{color:var(--muted)}
 .testnote{margin-top:24px;font-size:14px;color:#e8c27a;line-height:1.6}
 .done .btn{margin-top:30px}
-.contact-list{margin-top:26px;border-top:1px solid var(--line)}
+.contact-list{margin-top:14px;border-top:1px solid var(--line)}
+.sec .note{font-size:15px;color:rgba(255,255,255,.85);margin-top:8px}
 .contact-list a{display:flex;justify-content:space-between;align-items:center;padding:20px 0;border-bottom:1px solid var(--line);font-size:16px}
 .contact-list small{display:block;font-size:13px;color:var(--muted);margin-top:4px}
 .contact-list .arrow{color:var(--muted);font-size:18px}
 
-.player{position:fixed;left:12px;right:12px;bottom:calc(92px + var(--sb));max-width:456px;margin:0 auto;background:rgba(28,28,30,.96);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-radius:14px;padding:12px 14px 16px;display:flex;align-items:center;gap:12px;z-index:30;overflow:hidden}
+.player{position:fixed;left:12px;right:12px;bottom:calc(var(--dock-b) + 74px);max-width:456px;margin:0 auto;background:rgba(28,28,30,.96);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-radius:14px;padding:12px 14px 16px;display:flex;align-items:center;gap:12px;z-index:30;overflow:hidden}
 .player.low{bottom:calc(100px + var(--sb))}
 .player-text{flex:1;min-width:0}
 .player-text strong{display:block;font-size:15px;font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

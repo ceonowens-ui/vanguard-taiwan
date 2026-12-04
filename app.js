@@ -431,20 +431,34 @@ function viewListen() {
   </div>`;
   bindTracks();
 }
+const LINKS = {
+  taiwan: [
+    ['Website', 'rabpit-audio.com', 'https://www.rabpit-audio.com/'],
+    ['Instagram', '@vanguard_taiwanofficial', 'https://www.instagram.com/vanguard_taiwanofficial/'],
+    ['Facebook', 'Vanguard Audio Lab Taiwan', 'https://www.facebook.com/Vanguardaudiolabtaiwan'],
+  ],
+  usa: [
+    ['Website', 'vanguardaudiolabs.com', 'https://www.vanguardaudiolabs.com/'],
+    ['Instagram', '@vanguardaudiolabs', 'https://www.instagram.com/vanguardaudiolabs'],
+    ['Facebook', 'Vanguard Audio Labs', 'https://www.facebook.com/vanguardaudiolabs'],
+  ],
+};
 function viewContact() {
   const orders = store.get('orders', []);
   const go1 = (href, t, sub) => `<a href="${href}"><span>${t}<small>${sub}</small></span><span class="arrow">›</span></a>`;
+  const ext = ([t, sub, href]) => `<a href="${href}" target="_blank" rel="noopener"><span>${t}<small>${sub}</small></span><span class="arrow">↗</span></a>`;
   app.innerHTML = `<div class="page list-page">
-    <h1>CONTACT</h1><p class="sub">Vanguard Audio Labs 台灣總代理</p>
-    <div class="contact-list">
-      <a href="https://www.instagram.com/vanguard_taiwanofficial/" target="_blank" rel="noopener"><span>Instagram<small>@vanguard_taiwanofficial</small></span><span class="arrow">↗</span></a>
-    </div>
-    ${orders.length ? `<div class="sec"><div class="label">我的預購</div><div class="contact-list">
+    <h1>CONTACT</h1><p class="sub">Vanguard Audio Labs · Taiwan</p>
+    <div class="sec"><div class="label">VANGUARD TAIWAN</div><p class="note">Official distributor · Rabpit Audio</p>
+      <div class="contact-list">${LINKS.taiwan.map(ext).join('')}</div></div>
+    <div class="sec"><div class="label">VANGUARD AUDIO LABS</div><p class="note">Made in California, USA</p>
+      <div class="contact-list">${LINKS.usa.map(ext).join('')}</div></div>
+    ${orders.length ? `<div class="sec"><div class="label">MY ORDERS</div><div class="contact-list">
       ${orders.map(x => go1('#/done/' + esc(x.no), esc(byId(x.model) ? byId(x.model).card : x.model), esc(x.no))).join('')}
     </div></div>` : ''}
-    <div class="sec"><div class="label">說明</div><div class="contact-list">
-      ${go1('#/terms', '購買須知', '付款、訂金、交期、退貨、保固')}
-      ${go1('#/privacy', '隱私權政策', '我們收集什麼、怎麼用、你的權利')}
+    <div class="sec"><div class="label">INFO</div><div class="contact-list">
+      ${go1('#/terms', 'Terms of Purchase', 'Payment, deposit, delivery, returns')}
+      ${go1('#/privacy', 'Privacy Policy', 'What we collect and your rights')}
     </div></div>
   </div>`;
 }
@@ -608,6 +622,25 @@ function placePlayer() {
   pl.box.classList.toggle('low', r.startsWith('#/p/'));
 }
 
+/* ---------- 分頁島：選中的玻璃滑到目前的分頁 ---------- */
+const TABS = ['home', 'list', 'listen', 'contact'];
+let tabNow = null;
+function setTab(tab) {
+  const wasHidden = tabbar.hidden;
+  tabbar.hidden = !tab;
+  if (!tab) { tabNow = null; return; }
+  tabbar.querySelectorAll('a').forEach(x => x.classList.toggle('on', x.dataset.tab === tab));
+  const i = TABS.indexOf(tab);
+  tabbar.classList.toggle('noanim', wasHidden);
+  if (!wasHidden && tabNow && tabNow !== tab) {
+    tabbar.classList.add('moving');
+    clearTimeout(setTab.t); setTab.t = setTimeout(() => tabbar.classList.remove('moving'), 220);
+  }
+  tabbar.style.setProperty('--i', i);
+  if (wasHidden) requestAnimationFrame(() => tabbar.classList.remove('noanim'));
+  tabNow = tab;
+}
+
 /* ---------- 路由 ---------- */
 let depth = 0;
 function go(h, replace) { if (replace) location.replace(h); else location.hash = h; }
@@ -616,8 +649,7 @@ function route() {
   const h = location.hash || '#/';
   const [, a, b] = h.split('/');
   const tab = !a ? null : a === 'list' ? 'list' : a === 'listen' ? 'listen' : a === 'contact' ? 'contact' : null;
-  tabbar.hidden = !tab;
-  tabbar.querySelectorAll('a').forEach(x => x.classList.toggle('on', x.dataset.tab === tab));
+  setTab(tab);
   document.body.style.overflow = !a ? 'hidden' : '';
   if (!a) viewHome();
   else if (a === 'list') viewList();
