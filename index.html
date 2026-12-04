@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="VANGUARD">
+<meta name="format-detection" content="telephone=no">
+<title>VANGUARD 台灣</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="img/icon-180.png">
+<link rel="icon" href="img/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Michroma&family=Noto+Sans+TC:wght@300;400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="app"></main>
+<nav id="tabbar" class="tabbar" hidden>
+  <a href="#/" data-tab="home"><svg viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V20h-5.5v-6h-5v6H4z"/></svg><span>首頁</span></a>
+  <a href="#/list" data-tab="list"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4"/></svg><span>麥克風</span></a>
+  <a href="#/listen" data-tab="listen"><svg viewBox="0 0 24 24"><path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3.5" y="14" width="4" height="6" rx="1.5"/><rect x="16.5" y="14" width="4" height="6" rx="1.5"/></svg><span>試聽</span></a>
+  <a href="#/contact" data-tab="contact"><svg viewBox="0 0 24 24"><path d="M12 4c4.7 0 8 3.1 8 7s-3.3 7-8 7c-1 0-2-.1-2.9-.4L5 19.5l1.2-3.4C4.8 14.8 4 13 4 11c0-3.9 3.3-7 8-7z"/></svg><span>聯絡</span></a>
+</nav>
+<div id="player" class="player" hidden>
+  <button id="playerBtn" class="play" aria-label="播放或暫停"></button>
+  <div class="player-text"><strong id="playerTitle"></strong><span id="playerSub"></span></div>
+  <button id="playerClose" class="player-close" aria-label="關閉播放器">×</button>
+  <div class="player-bar"><i id="playerProg"></i></div>
+</div>
+<audio id="audio" preload="none"></audio>
+<script src="app.js"></script>
+</body>
+</html>
