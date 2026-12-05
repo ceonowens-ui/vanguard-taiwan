@@ -131,7 +131,7 @@ img{display:block;max-width:100%}
 .notes{margin-top:14px;display:grid;gap:12px;font-size:14px;color:var(--muted);line-height:1.6}
 .notes li{list-style:none;padding-left:14px;position:relative}
 .notes li::before{content:"";position:absolute;left:0;top:.75em;width:5px;height:1px;background:var(--muted)}
-.total{position:fixed;left:0;right:0;bottom:0;max-width:480px;margin:0 auto;padding:14px 24px calc(14px + var(--sb));background:rgba(0,0,0,.94);border-top:1px solid var(--line);z-index:20}
+.total{position:fixed;left:0;right:0;bottom:0;max-width:480px;margin:0 auto;padding:14px 24px calc(14px + var(--sb));background:rgba(0,0,0,.97);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border-top:1px solid var(--line);z-index:20}
 .total .row{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:12px}
 .total .row b{font-family:var(--wide);font-weight:400;font-size:22px}
 .total .btn{width:100%}

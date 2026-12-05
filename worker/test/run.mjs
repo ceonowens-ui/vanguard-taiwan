@@ -1,7 +1,7 @@
 // 金流＋發票測試：先跑本機後台（npx wrangler dev --config worker/wrangler.toml --local --port 8788），再 node worker/test/run.mjs
 // 用的是綠界公開測試帳號，不會扣款；發票開在綠界測試環境，是假發票。
 import { checkMac } from '../worker.js';
-const API = process.env.API || 'http://localhost:8788', K = 'pwFHCqoQZGmho4w6', IV = 'EkRm7iFT261dpevs', AGREE = '2026-12-04', ADMIN = 'local-test-admin';
+const API = process.env.API || 'http://localhost:8788', K = 'pwFHCqoQZGmho4w6', IV = 'EkRm7iFT261dpevs', AGREE = '2026-12-05', ADMIN = 'local-test-admin';
 const sign = async p => { p.CheckMacValue = await checkMac(p, K, IV); return p; };
 const post = async (path, p, s = true) => { if (s) await sign(p); const r = await fetch(API + path, { method: 'POST', body: new URLSearchParams(p), redirect: 'manual' }); return { s: r.status, t: await r.text() }; };
 const st = async no => (await (await fetch(API + '/order/' + no)).json());
@@ -44,33 +44,33 @@ ok('刷卡失敗 → 失敗、帶回完成頁', (await st(f1)).status === 'faile
 
 console.log('— 訂金與尾款＋發票');
 h = await raw('/checkout', { ...buyer, model: 'V14', pay: 'card', invT: 'ubn', invV: '22099131', invN: '測試公司' }); const d = tno(h);
-ok('V14 只收訂金 10,000', amtOf(h) === '10000' && h.includes('訂金'));
-s = await st(d); ok('總價 173,900、尾款 163,900 未付', s.kind === 'deposit' && s.total === 173900 && s.balance.amount === 163900 && s.balance.status === 'unpaid');
+ok('V14 只收 30% 訂金 52,200', amtOf(h) === '52200' && h.includes('訂金'));
+s = await st(d); ok('總價 173,900、尾款 121,700 未付', s.kind === 'deposit' && s.total === 173900 && s.balance.amount === 121700 && s.balance.status === 'unpaid');
 ok('訂金沒付前不能付尾款', (await raw('/checkout-balance', { no: d, pay: 'card' })).includes('訂金還沒付'));
-await post('/ecpay/result', base(d, 10000)); s = await waitInv(d, 1);
+await post('/ecpay/result', base(d, 52200)); s = await waitInv(d, 1);
 ok('訂金付清 → 訂金發票（統編）', s.status === 'paid' && s.invoices.length === 1 && s.invoices[0].what === '訂金', JSON.stringify(s.invoices));
 h = await raw('/checkout-balance', { no: d, pay: 'atm' }); const b1 = tno(h);
-ok('尾款 ATM 163,900', amtOf(h) === '163900' && choose(h) === 'ATM' && b1 !== d);
-await post('/ecpay/atm-info', atmInfo(b1, 163900)); s = await st(d);
+ok('尾款 ATM 121,700', amtOf(h) === '121700' && choose(h) === 'ATM' && b1 !== d);
+await post('/ecpay/atm-info', atmInfo(b1, 121700)); s = await st(d);
 ok('尾款取得轉帳帳號', s.balance.status === 'awaiting_atm' && s.balance.atm.account === '5219111913051234');
 ok('已有帳號不能再開一筆', (await raw('/checkout-balance', { no: d, pay: 'card' })).includes('已經有轉帳帳號'));
 ok('用尾款編號查會得到原訂單', (await st(b1)).no === d);
-await post('/ecpay/notify', base(b1, 163900, { PaymentType: 'ATM_LAND' })); s = await waitInv(d, 2);
+await post('/ecpay/notify', base(b1, 121700, { PaymentType: 'ATM_LAND' })); s = await waitInv(d, 2);
 ok('尾款到帳 → 全部付清＋尾款發票', s.balance.status === 'paid' && s.invoices.length === 2 && s.invoices[1].what === '尾款', JSON.stringify(s.invoices));
 ok('付清後不能再付尾款', (await raw('/checkout-balance', { no: d, pay: 'card' })).includes('已付清'));
 
 console.log('— V24（訂金可 ATM，尾款只能刷卡）');
 h = await raw('/checkout', { ...buyer, model: 'V24', pay: 'atm' }); const v = tno(h);
-ok('V24 訂金可以 ATM', amtOf(h) === '10000' && choose(h) === 'ATM');
-await post('/ecpay/atm-info', atmInfo(v, 10000)); await post('/ecpay/notify', base(v, 10000, { PaymentType: 'ATM_LAND' }));
+ok('V24 訂金 92,700 可以 ATM', amtOf(h) === '92700' && choose(h) === 'ATM');
+await post('/ecpay/atm-info', atmInfo(v, 92700)); await post('/ecpay/notify', base(v, 92700, { PaymentType: 'ATM_LAND' }));
 ok('V24 訂金到帳', (await st(v)).status === 'paid');
-ok('V24 尾款 298,900 不能 ATM', (await raw('/checkout-balance', { no: v, pay: 'atm' })).includes('超過 ATM'));
+ok('V24 尾款 216,200 不能 ATM', (await raw('/checkout-balance', { no: v, pay: 'atm' })).includes('超過 ATM'));
 h = await raw('/checkout-balance', { no: v, pay: 'card' }); const b2 = tno(h);
-r = await post('/ecpay/result', base(b2, 298900, { RtnCode: '10100058', RtnMsg: '授權失敗' })); s = await st(v);
+r = await post('/ecpay/result', base(b2, 216200, { RtnCode: '10100058', RtnMsg: '授權失敗' })); s = await st(v);
 ok('尾款失敗 → 未付＋原因，帶回原訂單', s.balance.status === 'unpaid' && s.balance.failMsg === '授權失敗' && r.t.includes('#/done/' + v));
 const b3 = tno(await raw('/checkout-balance', { no: v, pay: 'card' })); const b4 = tno(await raw('/checkout-balance', { no: v, pay: 'card' }));
-await post('/ecpay/notify', base(b3, 298900)); ok('舊付款頁付成功也算付清', (await st(v)).balance.status === 'paid');
-await post('/ecpay/notify', base(b4, 298900));
+await post('/ecpay/notify', base(b3, 216200)); ok('舊付款頁付成功也算付清', (await st(v)).balance.status === 'paid');
+await post('/ecpay/notify', base(b4, 216200));
 
 console.log('— 其他發票方式、後台');
 h = await raw('/checkout', { ...buyer, model: 'V1S', pay: 'card', invT: 'love', invV: '168001' }); const e = tno(h);

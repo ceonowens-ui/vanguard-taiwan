@@ -12,6 +12,10 @@ put INV_MERCHANT_ID "電子發票商店代號，通常和金流一樣"
 put INV_HASH_KEY "電子發票 HashKey（和金流那組不一樣）"
 put INV_HASH_IV "電子發票 HashIV（和金流那組不一樣）"
 put ADMIN_KEY "賣家後台密碼，自己取一個長一點的"
+# 確認信：App 告訴客人「確認信會寄到你的 Email」，你也靠它收到新訂單通知，所以上線前一定要設。
+# Resend（resend.com）要先驗證寄件網域，寄件人才可以寫成那個網域的信箱。
+put RESEND_API_KEY "Resend 的 API Key（re_ 開頭）"
+put RESEND_FROM "寄件人，例如 Vanguard Taiwan <order@你的網域>，網域要先在 Resend 驗證"
+put SELLER_EMAIL "有新訂單時通知你的信箱"
 echo
-echo "要寄確認信再設（選用）：RESEND_API_KEY、RESEND_FROM、SELLER_EMAIL"
 echo "完成。部署：npx wrangler deploy --config worker/wrangler.toml --env production"

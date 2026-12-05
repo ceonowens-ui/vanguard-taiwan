@@ -2,7 +2,7 @@
 const MODELS = [
   {
     id: 'V13', name: 'V13', card: 'V13 GEN2', line: 'VANGUARD · GEN2', kind: '真空管電容麥克風', type: '真空管電容',
-    price: 42800, cats: ['人聲', '樂器', '真空管'], heroPos: 'center 18%',
+    price: 42800, lead: '約 3–4 週', cats: ['人聲', '樂器', '真空管'], heroPos: 'center 18%',
     specs: [['9', '種指向'], ['TUBE', '手挑真空管'], ['USA', '美國組裝']],
     desc: '聲音溫暖、厚實、有空氣感。人聲錄進去像唱片，不是冷冰冰的數位感。',
     details: [
@@ -15,7 +15,7 @@ const MODELS = [
   },
   {
     id: 'V24', name: 'V24', card: 'V24', line: 'VANGUARD · TUBE', kind: '立體真空管麥克風', type: '立體真空管',
-    price: 308900, cats: ['樂器', '立體', '真空管'], heroPos: 'center 20%',
+    price: 308900, lead: '約 7–9 週', cats: ['樂器', '立體', '真空管'], heroPos: 'center 20%',
     specs: [['2×9', '種指向'], ['CK12', '雙振膜'], ['120°', '可轉・15° 一格']],
     desc: '兩顆 CK12 振膜同軸疊放，每顆 9 種指向，X/Y、M/S、Blumlein 一支搞定。',
     details: [
@@ -26,7 +26,7 @@ const MODELS = [
   },
   {
     id: 'V14', name: 'V14', card: 'V14', line: 'VANGUARD · TUBE', kind: '可變電壓真空管麥克風', type: '可變電壓真空管',
-    price: 173900, cats: ['人聲', '樂器', '真空管'], heroPos: 'center 18%',
+    price: 173900, lead: '約 7–9 週', cats: ['人聲', '樂器', '真空管'], heroPos: 'center 18%',
     specs: [['CK12', '經典振膜'], ['6072A', 'GE 真空管'], ['VV', '可變電壓']],
     desc: 'BeesNeez CK12 振膜加 GE 6072A 真空管，獨家可變電壓，還能切換三種高頻個性。',
     details: [
@@ -37,7 +37,7 @@ const MODELS = [
   },
   {
     id: 'V1S', name: 'V1S', card: 'V1S + LOLLI', line: 'VANGUARD · GEN2 + LOLLI', kind: '筆式電容麥克風・一對＋LOLLI 大振膜', type: '筆式立體對＋大振膜',
-    price: 69900, cats: ['樂器', '立體'], heroPos: 'center 25%',
+    price: 69900, lead: '約 4–6 週', cats: ['樂器', '立體'], heroPos: 'center 25%',
     specs: [['PAIR', '配對一對'], ['6', '種指向'], ['10', '顆可換振膜']],
     desc: '配對好的一對筆式麥克風，加兩顆 LOLLI 大振膜膠囊，共 10 顆振膜、6 種指向。鼓、鋼琴、木吉他立體收音都能用。',
     details: [
@@ -48,7 +48,7 @@ const MODELS = [
   },
   {
     id: 'V1', name: 'V1', card: 'V1 + LOLLI', line: 'VANGUARD · GEN2 + LOLLI', kind: '筆式電容麥克風＋LOLLI 大振膜', type: '筆式＋大振膜',
-    price: 36900, cats: ['人聲', '樂器'], heroPos: 'center 12%',
+    price: 36900, lead: '約 4–6 週', cats: ['人聲', '樂器'], heroPos: 'center 12%',
     specs: [['5', '顆可換振膜'], ['6', '種指向'], ['34', 'mm 大振膜']],
     desc: '一支筆式麥克風，加上 LOLLI 大振膜膠囊，共 5 顆振膜、6 種指向。人聲、木吉他、鼓都能用，一支抵好幾支。',
     details: [
@@ -60,16 +60,17 @@ const MODELS = [
 ];
 const CATS = ['全部', '人聲', '樂器', '立體', '真空管'];
 const ATM_MAX = 200000; // 綠界 ATM 單筆上限，超過只能刷卡（後台也有同樣檢查）
-const DEPOSIT_OVER = 100000, DEPOSIT = 10000; // 超過十萬先付訂金一萬，到貨後付尾款（後台也有同樣規則）
-const TERMS_VERSION = '2026-12-04'; // 購買須知／隱私權政策的版本；改內容時這裡和後台 worker.js 要一起改
-const depositOf = m => m.price > DEPOSIT_OVER ? DEPOSIT : 0;
+// CÉON 2026-12-05：超過十萬的型號（V14、V24）先付總價 30% 訂金，到貨後付尾款（後台 worker.js 也有同樣規則）
+const DEPOSIT_OVER = 100000, DEPOSIT_RATE = 0.3, CANCEL_HOURS = 24;
+const TERMS_VERSION = '2026-12-05'; // 購買須知／隱私權政策的版本；改內容時這裡和後台 worker.js 要一起改
+const depositOf = m => m.price > DEPOSIT_OVER ? Math.round(m.price * DEPOSIT_RATE / 100) * 100 : 0;
 // 賣家資料（和 CHANCE 同一家：夏米爾企業社，綠界金流與電子發票也是同一個帳號）
 const SELLER = {
   name: '夏米爾企業社', taxId: '38472654', rep: '張紫瑩', addr: '臺北市中正區懷寧街76號',
   email: 'heartbeats0693@gmail.com',
   // 依 Vanguard 美國官網：麥克風 5 年、真空管 90 天。台灣售出的保固要跟原廠書面確認。
   // CÉON 2026-12-05：不在台灣修，一律寄回美國原廠；30 天內有問題直接換新；維修期間借備用麥克風。
-  warranty: '麥克風 5 年、真空管 90 天', replaceDays: 30, courier: '（待補：物流公司）',
+  warranty: '麥克風 5 年、真空管 90 天', replaceDays: 30, phone: '（待補：客服電話）', courier: '（待補：物流公司）',
 };
 const INV_TYPES = [
   ['mail', '寄到 Email'], ['bar', '存到手機條碼'], ['ubn', '公司報帳（統一編號）'], ['love', '捐贈發票'],
@@ -171,9 +172,9 @@ function viewProduct(id) {
       <div class="sec"><div class="label">SUITED FOR</div><div class="pills">${m.uses.map(u => `<span>${esc(u)}</span>`).join('')}</div></div>
       ${m.tracks.length ? `<div class="sec"><div class="label">LISTEN</div><div class="tracks">${m.tracks.map((t, i) => trackRow(m, i)).join('')}</div></div>` : ''}
       <div class="sec"><div class="label">DETAILS</div><div class="rows">
-        <div><span>交期</span><span>付款後約 3–4 週</span></div>
+        <div><span>交期</span><span>付款後${esc(m.lead)}</span></div>
         <div><span>運費</span><span>含稅含運・全台免運</span></div>
-        ${depositOf(m) ? `<div><span>付款</span><span>先付訂金 ${nt(depositOf(m))}，到貨後付尾款</span></div>` : ''}
+        ${depositOf(m) ? `<div><span>付款</span><span>先付 30% 訂金 ${nt(depositOf(m))}，到貨後付尾款</span></div>` : ''}
         <div><span>保固</span><span>美國原廠保固 5 年・${SELLER.replaceDays} 天內有問題換新</span></div>
         <div><span>保存</span><span>不用時請放防潮箱</span></div>
         <div><span>退貨</span><span>收到後 7 天內可無條件退貨</span></div>
@@ -238,9 +239,10 @@ function viewOrder(id) {
         <div><span>到貨後付尾款</span><span>${nt(m.price - dep)}</span></div>
       </div>
       <ul class="notes">
-        <li>NT$100,000 以上的型號先付訂金，我們就向原廠下單。</li>
+        <li>這支原廠接單製作、售出不退，所以先付總價 30% 訂金。</li>
+        <li>付訂金後 ${CANCEL_HOURS} 小時內可以取消，訂金全額退還。之後我們就向原廠下單，因個人因素取消，訂金不退。</li>
+        <li>原廠或海關延遲，你可以取消，訂金全額退還。</li>
         <li>到貨後通知你，7 天內付清尾款，我們再出貨。</li>
-        <li>出貨前取消，訂金全額退還。</li>
       </ul></div>` : ''}
     <div class="sec" style="margin-top:32px"><div class="label">PAYMENT</div>
       <div class="radios" id="payRadios">${payRadios(charge, pay)}</div></div>
@@ -258,7 +260,7 @@ function viewOrder(id) {
     </div>
     <div class="sec" style="margin-top:24px"><div class="label">NOTES</div>
       <ul class="notes">
-        <li>付款後向美國原廠叫貨，約 3–4 週到貨。</li>
+        <li>付款後向美國原廠叫貨，${esc(m.lead)}到貨。</li>
         <li>收到商品隔天起 7 天內，可以無條件退貨（消保法）。</li>
         <li>收到 ${SELLER.replaceDays} 天內有問題，直接換一支新的給你。</li>
         <li>之後的維修一律寄回美國原廠，維修期間借你備用麥克風，不會沒有麥克風用。</li>
@@ -389,7 +391,7 @@ async function viewDone(no, tries = 0) {
     action = `<button class="btn" id="again">重新整理</button>`;
   } else if (!dep) {
     head = ok + '<h1>付款完成</h1>';
-    body = '<p>我們會向美國原廠叫貨，約 3–4 週到貨。<br>確認信和電子發票會寄到你的 Email。</p>';
+    body = `<p>我們會向美國原廠叫貨，${esc((m && m.lead) || '約 3–4 週')}到貨。<br>確認信和電子發票會寄到你的 Email。</p>`;
   } else if (b.status === 'paid') {
     head = ok + '<h1>全部付清</h1>';
     body = '<p>訂金和尾款都收到了，我們會盡快出貨。<br>確認信會寄到你的 Email。</p>';
@@ -403,7 +405,7 @@ async function viewDone(no, tries = 0) {
   } else {
     // 訂金已付、尾款還沒付（或上次沒成功、轉帳期限過了）
     head = ok + '<h1>訂金付款完成</h1>';
-    body = '<p>我們會向美國原廠叫貨，約 3–4 週到貨。<br>到貨後會通知你，7 天內付清尾款再出貨。</p>';
+    body = `<p>我們會向美國原廠叫貨，${esc((m && m.lead) || '約 7–9 週')}到貨。<br>到貨後會通知你，7 天內付清尾款再出貨。</p>`;
     const note = b.status === 'pending' ? '還沒收到尾款結果。如果剛才沒有完成付款，可以重新付；如果已經付了，請不要重付，稍後再打開這頁。'
       : b.status === 'awaiting_atm' ? '上次的轉帳期限已經過了，請重新選擇付款方式。'
       : b.failMsg ? `上次尾款沒有成功（${esc(b.failMsg)}），沒有扣款。` : '';
@@ -456,6 +458,12 @@ function viewContact() {
   const ext = ([t, sub, href]) => `<a href="${href}" target="_blank" rel="noopener"><span>${t}<small>${sub}</small></span><span class="arrow">↗</span></a>`;
   app.innerHTML = `<div class="page list-page">
     <h1>CONTACT</h1><p class="sub">Vanguard Audio Labs · Taiwan</p>
+    <div class="sec"><div class="label">CUSTOMER SERVICE</div><p class="note">Orders, delivery, warranty · ${esc(SELLER.name)}</p>
+      <div class="contact-list">${[
+        ['Email', esc(SELLER.email), 'mailto:' + SELLER.email],
+        ['Instagram DM', '@vanguard_taiwanofficial', 'https://ig.me/m/vanguard_taiwanofficial'],
+        ...(SELLER.phone.startsWith('（待補') ? [] : [['Phone', esc(SELLER.phone), 'tel:' + SELLER.phone.replace(/[^\d+]/g, '')]]),
+      ].map(ext).join('')}</div></div>
     <div class="sec"><div class="label">VANGUARD TAIWAN</div><p class="note">Official distributor · Rabpit Audio</p>
       <div class="contact-list">${LINKS.taiwan.map(ext).join('')}</div></div>
     <div class="sec"><div class="label">VANGUARD AUDIO LABS</div><p class="note">Made in California, USA</p>
@@ -480,6 +488,7 @@ const sellerRows = () => `<div class="rows">
   <div><span>統一編號</span><span>${todo(SELLER.taxId)}</span></div>
   <div><span>負責人</span><span>${todo(SELLER.rep)}</span></div>
   <div><span>地址</span><span>${todo(SELLER.addr)}</span></div>
+  <div><span>客服電話</span><span>${todo(SELLER.phone)}</span></div>
   <div><span>客服信箱</span><span>${todo(SELLER.email)}</span></div>
   <div><span>Instagram</span><span>@vanguard_taiwanofficial</span></div>
 </div>`;
@@ -497,7 +506,8 @@ function viewTerms() {
 
   <h2>3. 預購與交期</h2>
   <ul><li>這些麥克風是美國原廠接單製作。收到你的款項（或訂金）後，我們才向原廠下單。</li>
-  <li>一般約 3–4 週到貨。原廠或海關延遲時，我們會主動通知你，你可以選擇繼續等，或取消並全額退款。</li></ul>
+  <li>從付款到到貨的時間：${MODELS.map(x => `${esc(x.card)} ${esc(x.lead)}`).join('、')}。V14、V24 是原廠手工製作，最多 6 週才做好；V1、V1S + LOLLI 是原廠新品，確定出貨日後我們會通知你。</li>
+  <li>原廠或海關延遲時，我們會主動通知你，你可以選擇繼續等，或取消並全額退款。</li></ul>
 
   <h2>4. 付款方式</h2>
   <ul><li>透過綠界科技付款：信用卡一次付清，或 ATM 轉帳。不提供分期。</li>
@@ -505,11 +515,13 @@ function viewTerms() {
   <li>ATM 單筆上限 NT$200,000，超過只能用信用卡。轉帳帳號 3 天內有效，每筆訂單一個帳號。</li></ul>
 
   <h2>5. 訂金與尾款（NT$100,000 以上的型號）</h2>
-  <ul><li>目前是 V14（NT$173,900）和 V24（NT$308,900）。</li>
-  <li>下單時先付訂金 NT$10,000，我們就向原廠下單。</li>
+  <ul><li>目前是 ${MODELS.filter(depositOf).map(x => `${esc(x.card)}（總價 ${nt(x.price)}，訂金 ${nt(depositOf(x))}）`).join('、')}。</li>
+  <li>這些型號是原廠接單手工製作，原廠售出不退，所以下單時先付總價 30% 訂金。</li>
+  <li>付訂金後 ${CANCEL_HOURS} 小時內，你可以取消，訂金全額退還。超過 ${CANCEL_HOURS} 小時，我們就向原廠下單；之後因個人因素取消，訂金不退。</li>
+  <li>原廠或海關延遲（見第 3 條），你可以取消，訂金全額退還。</li>
   <li>到貨後我們會用 Email 通知你，請在通知後 7 天內付清尾款，付清後出貨。尾款也可以提早付。</li>
-  <li>出貨前你想取消，訂金全額退還。</li>
-  <li>通知後 7 天沒有付尾款，我們會再聯絡你；聯絡不到或你決定不買，視為取消，訂金全額退還。</li></ul>
+  <li>通知後 7 天沒有付尾款，我們會再聯絡你；聯絡不到或你決定不買，視為取消，訂金不退。</li>
+  <li>收到商品後的 7 天鑑賞期不受影響（見第 6 條）。</li></ul>
 
   <h2>6. 7 天鑑賞期（無條件退貨）</h2>
   <ul><li>依消費者保護法，收到商品的隔天起 7 天內，你可以不說理由退貨。</li>
@@ -675,6 +687,17 @@ function route() {
   else viewHome();
   window.scrollTo(0, 0);
   placePlayer();
+  fitBottomBar();
+}
+// 底部固定的付款列／購買列：內容最後要留出跟它一樣高的空間，才不會被蓋住（訂金那種比較高）
+let barObs;
+function fitBottomBar() {
+  if (barObs) barObs.disconnect();
+  const bar = app.querySelector('.total, .buybar'), page = app.firstElementChild;
+  if (!bar || !page) return;
+  const fit = () => { page.style.paddingBottom = (bar.getBoundingClientRect().height + 32) + 'px'; };
+  fit();
+  if (window.ResizeObserver) { barObs = new ResizeObserver(fit); barObs.observe(bar); }
 }
 window.addEventListener('hashchange', () => { depth++; route(); });
 route();

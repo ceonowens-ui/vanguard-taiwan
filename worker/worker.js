@@ -1,7 +1,7 @@
 /*
  * Vanguard 台灣預購 — 綠界金流後台（Cloudflare Worker）
  *
- *  POST /checkout          App 送出預購 → 存訂單 → 自動轉到綠界付款頁（超過 10 萬先付訂金 1 萬）
+ *  POST /checkout          App 送出預購 → 存訂單 → 自動轉到綠界付款頁（超過 10 萬先付 30% 訂金）
  *  POST /checkout-balance  訂金付清後付尾款
  *  POST /ecpay/notify      綠界「伺服器」付款通知（ReturnURL）→ 驗簽後改成已付款
  *  POST /ecpay/atm-info    綠界「伺服器」ATM 取號通知（PaymentInfoURL）
@@ -20,20 +20,20 @@
  */
 
 const MODELS = {
-  V13: { name: 'Vanguard V13 GEN2', price: 42800 },
-  V24: { name: 'Vanguard V24', price: 308900 },
-  V14: { name: 'Vanguard V14', price: 173900 },
-  V1S: { name: 'Vanguard V1S + LOLLI GEN2', price: 69900 },
-  V1: { name: 'Vanguard V1 + LOLLI GEN2', price: 36900 },
+  V13: { name: 'Vanguard V13 GEN2', price: 42800, lead: '約 3–4 週' },
+  V24: { name: 'Vanguard V24', price: 308900, lead: '約 7–9 週' },
+  V14: { name: 'Vanguard V14', price: 173900, lead: '約 7–9 週' },
+  V1S: { name: 'Vanguard V1S + LOLLI GEN2', price: 69900, lead: '約 4–6 週' },
+  V1: { name: 'Vanguard V1 + LOLLI GEN2', price: 36900, lead: '約 4–6 週' },
 };
 const ATM_EXPIRE_DAYS = 3;
 // 綠界 ATM 單筆有上限：測試站 NT$173,900 可以、NT$308,900 不行，所以 20 萬以上只開放刷卡
 const ATM_MAX = 200000;
-// 超過 10 萬的型號先付訂金 1 萬，尾款到貨前付清
+// 超過 10 萬的型號（V14、V24）先付總價 30% 訂金，尾款到貨後付清（App 也有同樣規則）
 const DEPOSIT_OVER = 100000;
-const DEPOSIT = 10000;
+const DEPOSIT_RATE = 0.3;
 // 購買須知／隱私權政策的版本（App 送出時要帶同一個版本，代表買家同意的是這一版）
-const TERMS_VERSION = '2026-12-04';
+const TERMS_VERSION = '2026-12-05';
 
 /* ---------- 綠界 ---------- */
 function ecpayConfig(env) {
@@ -134,7 +134,7 @@ async function ecpayForm(env, url, t) {
 <p style="font-size:17px">正在前往綠界安全付款頁…</p><script>document.forms[0].submit()</script></body></html>`);
 }
 const cfgReady = env => { const c = ecpayConfig(env); return !!(c.merchantId && c.hashKey && c.hashIV); };
-const depositOf = price => (price > DEPOSIT_OVER ? DEPOSIT : 0);
+const depositOf = price => (price > DEPOSIT_OVER ? Math.round(price * DEPOSIT_RATE / 100) * 100 : 0);
 
 /* ---------- 綠界 B2C 電子發票（夏米爾企業社開立，做法同 CHANCE 正式後台 m61/m70） ----------
  * 每收到一筆錢就開一張：全額一張；訂金一張、尾款一張（預收款收到就要開發票）。
@@ -428,13 +428,14 @@ const nt = n => 'NT$' + Number(n).toLocaleString('en-US');
 async function notifyPaid(env, o, what) {
   const link = `${o.back}#/done/${o.no}`;
   const info = `訂單編號：<b>${esc(o.no)}</b><br>型號：${esc(o.item)}<br>商品總價：${nt(o.total || o.amount)}`;
+  const lead = (MODELS[o.model] && MODELS[o.model].lead) || '約 3–4 週';
   let msg, sub;
   if (what === 'deposit') {
-    sub = '訂金付款完成'; msg = `我們收到您的訂金 ${nt(o.amount)} 了，會向美國原廠叫貨，約 3–4 週到貨。<br>尾款 ${nt(o.balance.amount)} 請在到貨通知後 7 天內付清：<a href="${esc(link)}">${esc(link)}</a><br>出貨前想取消，訂金全額退還。`;
+    sub = '訂金付款完成'; msg = `我們收到您的訂金 ${nt(o.amount)} 了，會向美國原廠叫貨，${lead}到貨。<br>尾款 ${nt(o.balance.amount)} 請在到貨通知後 7 天內付清：<a href="${esc(link)}">${esc(link)}</a><br>付訂金後 24 小時內可以取消並全額退款；之後已向原廠下單，因個人因素取消，訂金不退。原廠延遲可以取消並全額退款。`;
   } else if (what === 'balance') {
     sub = '尾款付款完成'; msg = `我們收到您的尾款 ${nt(o.balance.amount)} 了，這筆訂單已全部付清，我們會盡快出貨。`;
   } else {
-    sub = '付款完成'; msg = `我們收到您的付款 ${nt(o.amount)} 了，會向美國原廠叫貨，約 3–4 週到貨，出貨時會再通知您。`;
+    sub = '付款完成'; msg = `我們收到您的付款 ${nt(o.amount)} 了，會向美國原廠叫貨，${lead}到貨，出貨時會再通知您。`;
   }
   await sendMail(env, o.email, `Vanguard 預購${sub} · ${o.no}`, `${esc(o.name)} 您好，<br><br>${msg}<br><br>${info}`);
   await sendMail(env, env.SELLER_EMAIL, `${sub} · ${o.item}`, `${info}<br>買家：${esc(o.name)} ${esc(o.phone)}<br>${esc(o.email)}<br>${esc(o.addr)}`);
