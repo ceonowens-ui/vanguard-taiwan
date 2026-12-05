@@ -3,6 +3,8 @@ const MODELS = [
   {
     id: 'V13', name: 'V13', card: 'V13 GEN2', line: 'VANGUARD · GEN2', kind: '真空管電容麥克風', type: '真空管電容',
     price: 42800, lead: '約 3–4 週', cats: ['人聲', '樂器', '真空管'], heroPos: 'center 18%',
+    // CÉON 2026-12-05：首頁循環動畫（Lovart MAGI-2 首尾幀）：機身變透明、真空管發黃光，再變回原本，9.2 秒
+    motion: 'img/motion-v13.mp4?v=2',
     specs: [['9', '種指向'], ['TUBE', '手挑真空管'], ['USA', '美國組裝']],
     desc: '聲音溫暖、厚實、有空氣感。人聲錄進去像唱片，不是冷冰冰的數位感。',
     details: [
@@ -86,6 +88,7 @@ const API = LOCAL ? `${location.protocol}//${location.hostname}:8788`
 const byId = id => MODELS.find(m => m.id === id);
 const nt = n => 'NT$' + n.toLocaleString('en-US');
 const cover = m => `img/cover-${m.id}.jpg`;
+const REDUCE_MOTION = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ICON = {
   back: '<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>',
@@ -109,6 +112,7 @@ function viewHome() {
     <div class="covers" id="covers">
       ${MODELS.map(m => `<a class="cover" href="#/p/${m.id}">
         <img src="${cover(m)}" alt="Vanguard ${esc(m.card)}" ${m === MODELS[0] ? '' : 'loading="lazy"'}>
+        ${m.motion && !REDUCE_MOTION ? `<video src="${m.motion}" muted autoplay loop playsinline preload="auto" aria-hidden="true"></video>` : ''}
         <div class="gt"></div><div class="gb"></div>
         <div class="info"><span>${m.id === 'V1' || m.id === 'V1S' ? '+ LOLLI · GEN2' : esc(m.line)}</span><span>${nt(m.price)}</span></div>
         <div class="big">${esc(m.name)}</div>
@@ -117,6 +121,11 @@ function viewHome() {
     ${seen ? '' : '<div class="cover-hint" id="hint">左右滑看其他型號，點一下看介紹</div>'}
     <div class="dots" id="dots">${MODELS.map((_, i) => `<i class="${i === idx ? 'on' : ''}"></i>`).join('')}</div>
   </div>`;
+  // 動畫開始播才淡入，載入前一直看到原本的照片，不會黑一下
+  app.querySelectorAll('.cover video').forEach(v => {
+    v.addEventListener('playing', () => v.classList.add('on'), { once: true });
+    const p = v.play(); if (p && p.catch) p.catch(() => {});
+  });
   const el = document.getElementById('covers');
   const dots = [...document.querySelectorAll('#dots i')];
   requestAnimationFrame(() => { el.scrollLeft = idx * el.clientWidth; });
