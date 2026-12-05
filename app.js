@@ -67,7 +67,8 @@ const depositOf = m => m.price > DEPOSIT_OVER ? DEPOSIT : 0;
 const SELLER = {
   name: '夏米爾企業社', taxId: '38472654', rep: '張紫瑩', addr: '臺北市中正區懷寧街76號',
   email: 'heartbeats0693@gmail.com',
-  warranty: '（待補：保固期間）', courier: '（待補：物流公司）',
+  // 依 Vanguard 美國官網：麥克風 5 年、真空管 90 天。台灣售出的保固要跟原廠書面確認。
+  warranty: '麥克風 5 年、真空管 90 天', repairFreeShipDays: 30, courier: '（待補：物流公司）',
 };
 const INV_TYPES = [
   ['mail', '寄到 Email'], ['bar', '存到手機條碼'], ['ubn', '公司報帳（統一編號）'], ['love', '捐贈發票'],
@@ -172,7 +173,7 @@ function viewProduct(id) {
         <div><span>交期</span><span>付款後約 3–4 週</span></div>
         <div><span>運費</span><span>含稅含運・全台免運</span></div>
         ${depositOf(m) ? `<div><span>付款</span><span>先付訂金 ${nt(depositOf(m))}，到貨後付尾款</span></div>` : ''}
-        <div><span>保固</span><span>台灣總代理保固</span></div>
+        <div><span>保固</span><span>美國原廠保固 5 年・寄回原廠維修</span></div>
         <div><span>退貨</span><span>收到後 7 天內可無條件退貨</span></div>
       </div>
       <a class="textlink" href="#/terms">完整購買須知 ›</a></div>
@@ -257,7 +258,7 @@ function viewOrder(id) {
       <ul class="notes">
         <li>付款後向美國原廠叫貨，約 3–4 週到貨。</li>
         <li>收到商品隔天起 7 天內，可以無條件退貨（消保法）。</li>
-        <li>台灣總代理保固，有問題直接聯絡我們。</li>
+        <li>美國原廠保固。有任何問題先聯絡我們，我們幫你寄回美國原廠維修。</li>
       </ul></div>
     <label class="agree" id="agreeBox"><input type="checkbox" id="agree" ${draft.agree ? 'checked' : ''}>
       <span>我已閱讀並同意 <a href="#/terms">購買須知</a> 和 <a href="#/privacy">隱私權政策</a></span></label>
@@ -510,10 +511,12 @@ function viewTerms() {
   <li>請先聯絡我們，我們會安排收件。</li>
   <li>我們收到退回的商品後 15 天內退款：信用卡退回原卡，ATM 轉帳退到你提供的帳戶。</li></ul>
 
-  <h2>7. 保固</h2>
-  <ul><li>Vanguard Audio Labs 台灣總代理保固，保固期間：${todo(SELLER.warranty)}。</li>
-  <li>人為損壞、摔落、進水、自行拆修，不在保固範圍，可以付費維修。</li>
-  <li>有問題請直接聯絡我們，不用自己寄回美國。</li></ul>
+  <h2>7. 保固與維修</h2>
+  <ul><li>保固由美國 Vanguard Audio Labs 原廠提供：${todo(SELLER.warranty)}，從你收到商品那天算，限原購買人。</li>
+  <li>台灣沒有維修站。有任何問題或故障，請先聯絡我們；我們確認後幫你向原廠申請維修，寄回美國原廠修理，修好再寄回給你。不用自己跟原廠聯絡。</li>
+  <li>寄回原廠維修，連同台灣和美國之間的來回運送，通常需要 4–8 週，維修期間沒有備用機。</li>
+  <li>收到商品 ${SELLER.repairFreeShipDays} 天內發生的保固內故障，來回運費由我們付。超過 ${SELLER.repairFreeShipDays} 天，原廠維修免費，台灣和美國之間的來回運費由你付，寄出前我們會先報價給你。</li>
+  <li>人為損壞、摔落、進水、自行拆修，不在保固範圍；可以付費送原廠維修（原廠維修費加來回運費，先報價）。</li></ul>
 
   <h2>8. 發票</h2>
   <ul><li>由${esc(SELLER.name)}開立電子發票。每收到一筆款項開一張：一次付清開一張；先付訂金的，訂金一張、尾款一張。</li>
