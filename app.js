@@ -82,8 +82,10 @@ const todo = s => s.startsWith('（待補') ? `<span class="todo">${esc(s)}</spa
 const LOCAL = location.hostname === 'localhost' || /^\d+\.\d+\.\d+\.\d+$/.test(location.hostname);
 // 網址加 ?api=test 會改用測試後台（綠界測試環境，不扣款），同一個分頁從綠界回來也記得
 if (new URLSearchParams(location.search).get('api') === 'test') sessionStorage.setItem('vg_api', 'test');
+// Cloudflare 上的測試網站（vanguard-tw-test.pages.dev）一律接測試後台
+const TEST_SITE = /(^|\.)vanguard-tw-test\.pages\.dev$/.test(location.hostname);
 const API = LOCAL ? `${location.protocol}//${location.hostname}:8788`
-  : sessionStorage.getItem('vg_api') === 'test' ? 'https://vanguard-tw-api-test.anthonywen0693.workers.dev'
+  : TEST_SITE || sessionStorage.getItem('vg_api') === 'test' ? 'https://vanguard-tw-api-test.anthonywen0693.workers.dev'
   : 'https://vanguard-tw-api.anthonywen0693.workers.dev';
 // 信用卡付款面板（綠界站內付 2.0，CÉON 2026-12-07：信用卡一律用這套）。網址加 ?paysheet=demo 是假資料模式：不連綠界、不扣款，看畫面用
 if (new URLSearchParams(location.search).get('paysheet') === 'demo') sessionStorage.setItem('vg_paysheet', 'demo');

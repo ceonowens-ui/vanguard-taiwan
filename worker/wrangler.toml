@@ -13,7 +13,7 @@ id = "5053e9a0c8b1454c9d9d6f2a12281155"
 ECPAY_ENV = "stage"
 INV_ENV = "stage"
 # 允許付款後跳回的 App 網址（逗號分隔）
-APP_ORIGINS = "http://localhost:8790,http://192.168.0.110:8790,https://ceonowens-ui.github.io"
+APP_ORIGINS = "https://vanguard-tw-test.pages.dev,http://localhost:8790,http://192.168.0.110:8790,https://ceonowens-ui.github.io"
 
 # ===== 正式後台：等 CÉON 說「上線」才部署 =====
 # 部署：npx wrangler deploy --config worker/wrangler.toml --env production
