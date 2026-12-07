@@ -3,6 +3,7 @@
  *
  *  POST /checkout          App 送出預購 → 存訂單 → 自動轉到綠界付款頁（超過 10 萬先付 30% 訂金）
  *  POST /checkout-balance  訂金付清後付尾款
+ *  POST /ecpg/…            信用卡：綠界站內付 2.0 付款面板（見下面 1c）；ATM 照舊走 /checkout
  *  POST /ecpay/notify      綠界「伺服器」付款通知（ReturnURL）→ 驗簽後改成已付款
  *  POST /ecpay/atm-info    綠界「伺服器」ATM 取號通知（PaymentInfoURL）
  *  POST /ecpay/result      綠界把買家帶回來（信用卡，OrderResultURL）→ 驗簽 → 回 App 完成頁
@@ -312,6 +313,153 @@ async function handleBalance(request, env, url) {
   return ecpayForm(env, url, { no: child.no, amount: child.amount, pay, model: o.model, clientBack: done, itemName: `${o.item} 尾款 x1` });
 }
 
+/* ---------- 1c. 信用卡：綠界站內付 2.0 付款面板（CÉON 2026-12-07：信用卡一律用這套，ATM 照舊走上面的綠界付款頁）
+ *  POST /ecpg/token   App 按「付款」：建訂單（或尾款）→ 跟綠界拿 Token → App 從下面滑出付款面板
+ *  POST /ecpg/pay     App 送 PayToken 來 → 綠界建交易；要 3D 驗證就回銀行網址
+ *  POST /ecpg-notify  綠界伺服器通知付款結果（一定要回 1|OK）
+ *  POST /ecpg-result  3D 驗證完，綠界把人送回來 → 記結果 → 轉回 App（?ecpg_no=…）
+ *  GET  /ecpg/query   App 從 3D 回來時問「這筆付了沒」
+ * 付款結果一律轉成跟上面一樣的格式交給 applyResult()：同一套開發票、寄信、訂金／尾款邏輯。
+ * 金鑰：ECPG_MERCHANT_ID／ECPG_HASH_KEY／ECPG_HASH_IV（請自己填）；沒設就用同一個綠界帳號的 ECPAY_* 那組。
+ * 環境：ECPG_ENV（stage／prod），沒設就跟 ECPAY_ENV 一樣。 */
+const ECPG_BASE = { stage: 'https://ecpg-stage.ecpay.com.tw', prod: 'https://ecpg.ecpay.com.tw' };
+function ecpgConfig(env) {
+  const mode = String(env.ECPG_ENV || env.ECPAY_ENV || 'stage').toLowerCase() === 'prod' ? 'prod' : 'stage';
+  const own = !!(env.ECPG_MERCHANT_ID && env.ECPG_HASH_KEY && env.ECPG_HASH_IV);
+  const merchantId = own ? env.ECPG_MERCHANT_ID : env.ECPAY_MERCHANT_ID, hashKey = own ? env.ECPG_HASH_KEY : env.ECPAY_HASH_KEY, hashIV = own ? env.ECPG_HASH_IV : env.ECPAY_HASH_IV;
+  if (!merchantId || !hashKey || !hashIV) return null;
+  return { mode, server: mode === 'prod' ? 'Prod' : 'Stage', base: ECPG_BASE[mode], merchantId: String(merchantId), hashKey: String(hashKey), hashIV: String(hashIV) };
+}
+async function ecpgCall(cfg, path, data, timeoutMs = 20e3) {
+  const ac = new AbortController(); const tm = setTimeout(() => ac.abort(), timeoutMs);
+  try {
+    const body = { MerchantID: cfg.merchantId, RqHeader: { Timestamp: Math.floor(Date.now() / 1e3) }, Data: await invEncrypt(cfg, { MerchantID: cfg.merchantId, ...data }) };
+    const r = await fetch(cfg.base + '/Merchant/' + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: ac.signal });
+    const j = await r.json();
+    if (String(j.TransCode) !== '1') return { RtnCode: -1, RtnMsg: 'trans ' + (j.TransMsg || j.TransCode || r.status) };
+    return j.Data ? await invDecrypt(cfg, j.Data) : { RtnCode: -1, RtnMsg: 'no data' };
+  } catch (e) {
+    return { RtnCode: -1, RtnMsg: 'network ' + String((e && e.message) || e).slice(0, 80) };
+  } finally { clearTimeout(tm); }
+}
+async function sha256Hex(s) { const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)); return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join(''); }
+const NOT_CHARGED = '還沒扣款。';
+// 站內付的結果 → 跟綠界付款頁一樣的格式，交給 applyResult()
+async function applyEcpg(env, d, src, ctx) {
+  const oi = (d && d.OrderInfo) || {}; const no = String(oi.MerchantTradeNo || '');
+  if (!no) return null;
+  if (String(d.RtnCode) !== '1') { // 付款沒成功：還在等的那筆記成失敗（使用者可以重新付款）
+    const t = await getOrder(env, no);
+    if (!t || t.status !== 'pending') return t;
+    return applyResult(env, { MerchantTradeNo: no, RtnCode: String(d.RtnCode || '0'), RtnMsg: d.RtnMsg || '付款沒有成功' }, ctx);
+  }
+  const t = await applyResult(env, { MerchantTradeNo: no, RtnCode: '1', TradeAmt: String(oi.TradeAmt || ''), TradeNo: String(oi.TradeNo || ''), PaymentType: 'Credit_CreditCard' }, ctx);
+  const c4 = d.CardInfo && d.CardInfo.Card4No;
+  if (t && c4 && !t.card4) { t.card4 = String(c4).slice(-4); t.via = src; await putOrder(env, t); }
+  return t;
+}
+async function handleEcpgToken(request, env, url) {
+  let f; try { f = JSON.parse(await request.text()); } catch { return json({ ok: false, message: '資料格式不對。' + NOT_CHARGED }, 400, request, env); }
+  const cfg = ecpgConfig(env); if (!cfg) return json({ ok: false, message: '信用卡付款還沒開通，請稍後再試。' + NOT_CHARGED }, 503, request, env);
+  let t, itemName, email, name = '', phone = '';
+  if (f.kind === 'balance') { // 付尾款
+    const o = /^VG\d{6}[A-Z0-9]{8}$/.test(f.parent || '') ? await getOrder(env, f.parent) : null;
+    if (!o || o.kind !== 'deposit') return json({ ok: false, message: '找不到這筆訂單。' + NOT_CHARGED }, 404, request, env);
+    if (o.status !== 'paid') return json({ ok: false, message: '訂金付款完成後才能付尾款。' }, 409, request, env);
+    if (o.balance.status === 'paid') return json({ ok: false, message: '這筆訂單已經全部付清了。' }, 409, request, env);
+    if (o.balance.status === 'awaiting_atm' && !atmExpired(o.balance.atm)) return json({ ok: false, message: '你已經取得尾款的轉帳帳號，請用那個帳號轉帳，避免重複付款。' }, 409, request, env);
+    t = { no: newTradeNo(), kind: 'balance', parent: o.no, model: o.model, item: o.item, amount: o.balance.amount, pay: 'card', status: 'pending', createdAt: new Date().toISOString(), env: cfg.mode, back: o.back, email: o.email };
+    await putOrder(env, t);
+    o.balance = { ...o.balance, status: 'pending', no: t.no, pay: 'card', atm: null };
+    await putOrder(env, o);
+    itemName = `${o.item} 尾款 x1`; email = o.email; name = o.name; phone = o.phone;
+  } else { // 新訂單（和 /checkout 同一套檢查）
+    const m = MODELS[f.model];
+    name = String(f.name || '').trim().slice(0, 40);
+    phone = String(f.phone || '').replace(/[\s-]/g, '');
+    const addr = String(f.addr || '').trim().slice(0, 120);
+    email = String(f.email || '').trim().toLowerCase().slice(0, 120);
+    if (!m) return json({ ok: false, message: '找不到這個型號。' + NOT_CHARGED }, 404, request, env);
+    if (!name || !/^09\d{8}$/.test(phone) || addr.length < 6 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ ok: false, message: '收件資料不完整。' + NOT_CHARGED }, 400, request, env);
+    if (f.agree !== TERMS_VERSION) return json({ ok: false, message: '請先勾選同意購買須知和隱私權政策。' }, 400, request, env);
+    const invReq = invClean(f);
+    if (invReq.err) return json({ ok: false, message: invReq.err + '。' + NOT_CHARGED }, 400, request, env);
+    const deposit = depositOf(m.price);
+    t = {
+      no: newTradeNo(), kind: deposit ? 'deposit' : 'full', model: f.model, item: m.name, total: m.price, amount: deposit || m.price, pay: 'card',
+      name, phone, addr, email, status: 'pending', createdAt: new Date().toISOString(),
+      env: cfg.mode, back: safeBack(env, f.back || ''), agreed: { version: TERMS_VERSION, at: new Date().toISOString() }, invReq,
+    };
+    if (deposit) t.balance = { amount: m.price - deposit, status: 'unpaid' };
+    await putOrder(env, t);
+    const idx = JSON.parse((await env.ORDERS.get('index')) || '[]'); idx.unshift(t.no); await env.ORDERS.put('index', JSON.stringify(idx.slice(0, 2000)));
+    itemName = deposit ? `${m.name} 訂金 x1` : `${m.name} x1`;
+  }
+  const r = await ecpgCall(cfg, 'GetTokenbyTrade', {
+    RememberCard: 1, PaymentUIType: 2, ChoosePaymentList: '1', // 1＝信用卡一次付清（不開分期）
+    OrderInfo: { MerchantTradeDate: twTime(), MerchantTradeNo: t.no, TotalAmount: t.amount, ReturnURL: url.origin + '/ecpg-notify', TradeDesc: 'Vanguard Taiwan Preorder', ItemName: itemName.slice(0, 190) },
+    CardInfo: { OrderResultURL: url.origin + '/ecpg-result', Redeem: '0' },
+    ConsumerInfo: {
+      MerchantMemberID: 'm' + (await sha256Hex('vgm|' + email)).slice(0, 40), // 同一個 Email 下次會看到「上次用的卡」（卡存在綠界，不在我們這）
+      Email: email, ...(phone ? { Phone: phone } : {}),
+      Name: String(name || '').replace(/[^\p{L}\p{N} ,.()\/-]/gu, '').slice(0, 40), CountryCode: '158',
+    },
+  });
+  console.log('ecpg-token', t.no, r.RtnCode, r.RtnMsg || '');
+  if (String(r.RtnCode) !== '1' || !r.Token) {
+    t.status = 'failed'; t.failMsg = '付款面板開不起來'; await putOrder(env, t);
+    if (t.kind === 'balance') { const o = await getOrder(env, t.parent); if (o && o.balance.no === t.no) { o.balance.status = 'unpaid'; await putOrder(env, o); } }
+    return json({ ok: false, message: '付款面板開不起來（' + String(r.RtnMsg || r.RtnCode).slice(0, 40) + '），請稍後再試。' + NOT_CHARGED }, 502, request, env);
+  }
+  return json({ ok: true, ecpg: { token: r.Token, server: cfg.server, no: t.no, amount: t.amount, item: itemName.replace(/ x1$/, '') } }, 200, request, env);
+}
+async function handleEcpgPay(request, env, ctx) {
+  let b; try { b = JSON.parse(await request.text()); } catch { return json({ ok: false, message: '資料格式不對。' + NOT_CHARGED }, 400, request, env); }
+  const no = String(b.no || '').slice(0, 20), payToken = String(b.payToken || '').slice(0, 200), email = String(b.email || '').trim().toLowerCase();
+  const t = /^VG\d{6}[A-Z0-9]{8}$/.test(no) ? await getOrder(env, no) : null;
+  // 新訂單要對得上 Email；尾款可能在別支手機付（App 不一定記得 Email），訂單編號對就可以
+  if (!t || (t.kind !== 'balance' && t.email !== email)) return json({ ok: false, message: '找不到這筆付款，請重新按付款。' + NOT_CHARGED }, 404, request, env);
+  if (t.status === 'paid') return json({ ok: true, paid: true }, 200, request, env);
+  if (t.status !== 'pending') return json({ ok: false, message: '這筆付款已經結束，請重新按付款。' + NOT_CHARGED }, 409, request, env);
+  const cfg = ecpgConfig(env); if (!cfg) return json({ ok: false, message: '信用卡付款還沒開通。' + NOT_CHARGED }, 503, request, env);
+  const r = await ecpgCall(cfg, 'CreatePayment', { PayToken: payToken, MerchantTradeNo: no }, 30e3);
+  console.log('ecpg-pay', no, r.RtnCode, r.RtnMsg || '', r.ThreeDInfo && r.ThreeDInfo.ThreeDURL ? '3d' : '');
+  if (String(r.RtnCode) !== '1') return json({ ok: false, message: String(r.RtnMsg || '付款沒有成功').slice(0, 80) + '。可以換一張卡再試，' + NOT_CHARGED }, 402, request, env);
+  if (r.ThreeDInfo && r.ThreeDInfo.ThreeDURL) return json({ ok: true, threeD: String(r.ThreeDInfo.ThreeDURL) }, 200, request, env);
+  const t2 = await applyEcpg(env, r, 'pay', ctx);
+  return json({ ok: true, paid: !!(t2 && t2.status === 'paid') }, 200, request, env);
+}
+async function handleEcpgNotify(request, env, ctx) {
+  let j = null; try { j = JSON.parse(await request.text()); } catch { return new Response('0|Bad', { status: 400 }); }
+  const cfg = ecpgConfig(env); if (!cfg || !j || !j.Data) return new Response('0|Bad', { status: 400 });
+  let d; try { d = await invDecrypt(cfg, j.Data); } catch { return new Response('0|Decrypt', { status: 400 }); } // 解得開＝真的是綠界送的
+  await applyEcpg(env, d, 'notify', ctx);
+  return okText();
+}
+async function handleEcpgResult(request, env, ctx) {
+  let back = safeBack(env, ''), no = '', ok = false;
+  try {
+    const raw = new URLSearchParams(await request.text()).get('ResultData') || '';
+    const cfg = ecpgConfig(env); let j = null; try { j = JSON.parse(raw); } catch {}
+    if (cfg && j && j.Data) { // 沒加密的不信：等伺服器通知或 App 來問
+      const d = await invDecrypt(cfg, j.Data);
+      no = String((d && d.OrderInfo && d.OrderInfo.MerchantTradeNo) || '');
+      const t = await applyEcpg(env, d, 'result', ctx);
+      if (t) { back = t.back || back; ok = t.status === 'paid'; }
+    }
+  } catch (e) { console.log('ecpg-result error', String((e && e.message) || e).slice(0, 80)); }
+  const u = new URL(back);
+  if (no) u.searchParams.set('ecpg_no', no);
+  if (no && !ok) u.searchParams.set('ecpg_fail', '1');
+  return redirectPage(u.toString());
+}
+async function handleEcpgQuery(request, env, url) {
+  const no = String(url.searchParams.get('no') || '').slice(0, 20);
+  const t = /^VG\d{6}[A-Z0-9]{8}$/.test(no) ? await getOrder(env, no) : null;
+  if (!t) return json({ ok: false, paid: false, status: 'unknown' }, 404, request, env);
+  return json({ ok: true, paid: t.status === 'paid', status: t.status, amount: t.amount, item: t.item, parent: t.parent || null, method: t.card4 ? '信用卡 •••• ' + t.card4 : '信用卡' }, 200, request, env);
+}
+
 /* ---------- 2. 更新訂單（伺服器通知與買家帶回都走這裡，重送不會重複處理） ---------- */
 async function applyResult(env, p, ctx) {
   const t = await getOrder(env, p.MerchantTradeNo || '');
@@ -452,6 +600,11 @@ export default {
     if (request.method === 'OPTIONS') return new Response(null, { headers: { ...cors(request, env), 'Access-Control-Allow-Methods': 'GET', 'Access-Control-Max-Age': '86400' } });
     if (p === '/checkout' && request.method === 'POST') return handleCheckout(request, env, url);
     if (p === '/checkout-balance' && request.method === 'POST') return handleBalance(request, env, url);
+    if (p === '/ecpg/token' && request.method === 'POST') return handleEcpgToken(request, env, url);
+    if (p === '/ecpg/pay' && request.method === 'POST') return handleEcpgPay(request, env, ctx);
+    if (p === '/ecpg/query' && request.method === 'GET') return handleEcpgQuery(request, env, url);
+    if (p === '/ecpg-notify' && request.method === 'POST') return handleEcpgNotify(request, env, ctx);
+    if (p === '/ecpg-result' && request.method === 'POST') return handleEcpgResult(request, env, ctx);
     if ((p === '/ecpay/notify' || p === '/ecpay/atm-info') && request.method === 'POST') return handleServerNotify(request, env, ctx);
     if ((p === '/ecpay/result' || p === '/ecpay/atm-back') && request.method === 'POST') return handleBuyerBack(request, env, ctx);
     if (p.startsWith('/order/') && request.method === 'GET') return handleOrderStatus(request, env, p.slice(7));

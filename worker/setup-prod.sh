@@ -8,6 +8,11 @@ put() { echo; echo "▶ $1（$2）"; npx --yes wrangler@4 secret put "$1" --conf
 put ECPAY_MERCHANT_ID "金流商店代號，CHANCE 是 3505977"
 put ECPAY_HASH_KEY "金流 HashKey"
 put ECPAY_HASH_IV "金流 HashIV"
+# 信用卡付款面板（綠界站內付 2.0）：先跟綠界申請開通。金鑰和上面金流那組一樣就不用另外設；
+# 綠界給你另一組的話，把下面三行前面的 # 拿掉再跑。
+# put ECPG_MERCHANT_ID "站內付 2.0 商店代號"
+# put ECPG_HASH_KEY "站內付 2.0 HashKey"
+# put ECPG_HASH_IV "站內付 2.0 HashIV"
 put INV_MERCHANT_ID "電子發票商店代號，通常和金流一樣"
 put INV_HASH_KEY "電子發票 HashKey（和金流那組不一樣）"
 put INV_HASH_IV "電子發票 HashIV（和金流那組不一樣）"

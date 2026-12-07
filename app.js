@@ -85,6 +85,14 @@ if (new URLSearchParams(location.search).get('api') === 'test') sessionStorage.s
 const API = LOCAL ? `${location.protocol}//${location.hostname}:8788`
   : sessionStorage.getItem('vg_api') === 'test' ? 'https://vanguard-tw-api-test.anthonywen0693.workers.dev'
   : 'https://vanguard-tw-api.anthonywen0693.workers.dev';
+// 信用卡付款面板（綠界站內付 2.0，CÉON 2026-12-07：信用卡一律用這套）。網址加 ?paysheet=demo 是假資料模式：不連綠界、不扣款，看畫面用
+if (new URLSearchParams(location.search).get('paysheet') === 'demo') sessionStorage.setItem('vg_paysheet', 'demo');
+const PAYSHEET_DEMO = sessionStorage.getItem('vg_paysheet') === 'demo';
+window.ECPAY_PAYSHEET_CONFIG = {
+  demo: PAYSHEET_DEMO, apiBase: API, lang: 'zh',
+  // 跟 App 一樣的黑白：白色付款按鈕、黑字，深灰卡片
+  brand: { accent: '#ffffff', accentBg: '#ffffff', onAccent: '#000000', card1: '#2b2d31', card2: '#0b0b0d', bg: '#111214', field: '#1b1c1f', line: '#3a3c41', text: '#ffffff', muted: '#9ea3ad', font: "'Noto Sans TC', -apple-system, sans-serif" },
+};
 const byId = id => MODELS.find(m => m.id === id);
 const nt = n => 'NT$' + n.toLocaleString('en-US');
 const cover = m => `img/cover-${m.id}.jpg`;
@@ -235,7 +243,7 @@ function viewOrder(id) {
   const saved = { ...store.get('buyer', {}), ...draft };
   let pay = draft.pay === 'atm' && charge <= ATM_MAX ? 'atm' : 'card';
   const inv = { t: INV_TYPES.some(x => x[0] === saved.invT) ? saved.invT : 'mail', v: { [saved.invT]: saved.invV || '' }, n: saved.invN || '' };
-  const goText = () => pay === 'atm' ? '前往綠界取得轉帳帳號' : dep ? '前往綠界付訂金' : '前往綠界付款';
+  const goText = () => pay === 'atm' ? '前往綠界取得轉帳帳號' : dep ? `付訂金 ${nt(charge)}` : `付款 ${nt(charge)}`;
   app.innerHTML = `<div class="page op ${dep ? 'has-dep' : ''}">
     ${BACK_BTN}
     <h1>PREORDER</h1><p class="sub">確認預購</p>
@@ -342,8 +350,20 @@ function viewOrder(id) {
     }
     err.textContent = '';
     store.set('buyer', { ...v, ...iv }); sessionStorage.removeItem(draftKey);
-    busy(btn, '正在前往綠界…');
-    postTo('/checkout', { ...v, ...iv, model: m.id, pay, agree: TERMS_VERSION, back: location.origin + location.pathname });
+    if (pay === 'atm') {
+      busy(btn, '正在前往綠界…');
+      postTo('/checkout', { ...v, ...iv, model: m.id, pay, agree: TERMS_VERSION, back: location.origin + location.pathname });
+      return;
+    }
+    // 信用卡：從下面滑出付款面板（金額、品名以後台回來的為準）
+    busy(btn, '正在準備付款…');
+    EcpayPaysheet.start({
+      email: v.email, name: v.name, phone: v.phone.replace(/[\s-]/g, ''),
+      item: m.card + (dep ? ' 訂金' : ''), amount: charge, subLabel: dep ? '今天先付訂金' : '小計',
+      extra: { kind: 'order', model: m.id, addr: v.addr, ...iv, agree: TERMS_VERSION },
+      back: location.origin + location.pathname,
+      onPaid: info => go('#/done/' + info.no),
+    }).finally(() => { btn.disabled = false; btn.textContent = btn.dataset.text; });
   };
 }
 
@@ -362,7 +382,14 @@ function atmBox(a, amount) {
 const twToday = () => { const t = new Date(Date.now() + 8 * 3600e3); return t.getUTCFullYear() + '/' + String(t.getUTCMonth() + 1).padStart(2, '0') + '/' + String(t.getUTCDate()).padStart(2, '0'); };
 const atmExpired = a => !a || !a.expire || String(a.expire).slice(0, 10) < twToday();
 
+function viewDemoDone(no) { // 假資料模式（?paysheet=demo）的付款完成頁：沒有真的訂單，只看畫面
+  app.innerHTML = `<div class="page done"><div class="ok">${ICON.check}</div><h1>付款完成</h1>
+    <p>確認信和電子發票會寄到你的 Email。</p><div id="rc"></div>
+    <p class="testnote">這是付款面板的示範畫面，沒有連綠界、沒有扣款。</p><a class="btn" href="#/list">回麥克風列表</a></div>`;
+  EcpayPaysheet.renderReceipt(document.getElementById('rc'), EcpayPaysheet.lastPaid(no));
+}
 async function viewDone(no, tries = 0) {
+  if (/^DEMO/.test(no)) return viewDemoDone(no);
   if (tries === 0) app.innerHTML = `<div class="page done"><p>正在確認付款結果…</p></div>`;
   let o = null;
   try { const r = await fetch(API + '/order/' + encodeURIComponent(no), { cache: 'no-store' }); if (r.ok) o = await r.json(); } catch {}
@@ -436,7 +463,15 @@ async function viewDone(no, tries = 0) {
       pay = r.dataset.pay; app.querySelectorAll('.balpay .radio').forEach(x => x.classList.toggle('on', x === r));
       payBal.textContent = pay === 'atm' ? '取得尾款轉帳帳號' : `付尾款 ${nt(b.amount)}`;
     });
-    payBal.onclick = () => { busy(payBal, '正在前往綠界…'); postTo('/checkout-balance', { no: o.no, pay, back: location.origin + location.pathname }); };
+    payBal.onclick = () => {
+      if (pay === 'atm') { busy(payBal, '正在前往綠界…'); postTo('/checkout-balance', { no: o.no, pay, back: location.origin + location.pathname }); return; }
+      busy(payBal, '正在準備付款…');
+      EcpayPaysheet.start({
+        email: (store.get('buyer', {}).email || ''), item: (m ? m.card : o.item) + ' 尾款', amount: b.amount, subLabel: '尾款',
+        extra: { kind: 'balance', parent: o.no }, back: location.origin + location.pathname,
+        onPaid: () => viewDone(o.no, 0),
+      }).finally(() => { payBal.disabled = false; payBal.textContent = payBal.dataset.text; });
+    };
   }
 }
 
@@ -710,3 +745,7 @@ function fitBottomBar() {
 }
 window.addEventListener('hashchange', () => { depth++; route(); });
 route();
+// 信用卡 3D 驗證完回到 App（網址帶 ?ecpg_no=…）：查結果，成功或失敗都打開那筆訂單的完成頁
+EcpayPaysheet.resume({ onPaid: info => go('#/done/' + info.no, true), onFail: info => go('#/done/' + info.no, true) });
+// 從銀行 3D 頁按「返回」回來：面板已經收掉，按鈕恢復，提示還沒扣款
+window.addEventListener('ecpaypaysheet:back', () => EcpayPaysheet.banner('付款沒有完成，還沒扣款。可以再按一次付款。'));
