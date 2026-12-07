@@ -185,7 +185,7 @@ function viewProduct(id) {
       <p class="desc">${esc(m.desc)}</p>
       <div class="sec"><div class="label">IN DETAIL</div>
         ${m.details.map((d, i) => `<div class="detail"><h3>${esc(d[0])}</h3>
-          <img src="img/detail-${m.id}-${i + 1}.jpg" alt="${esc(d[0])}" loading="lazy" style="aspect-ratio:${d[2]}">
+          <img src="img/detail-${m.id}-${i + 1}.jpg?v=20261207d" alt="${esc(d[0])}" loading="lazy" style="aspect-ratio:${d[2]}">
           <p>${esc(d[1])}</p></div>`).join('')}
       </div>
       <div class="sec"><div class="label">SUITED FOR</div><div class="pills">${m.uses.map(u => `<span>${esc(u)}</span>`).join('')}</div></div>
