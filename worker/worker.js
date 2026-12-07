@@ -320,15 +320,13 @@ async function handleBalance(request, env, url) {
  *  POST /ecpg-result  3D 驗證完，綠界把人送回來 → 記結果 → 轉回 App（?ecpg_no=…）
  *  GET  /ecpg/query   App 從 3D 回來時問「這筆付了沒」
  * 付款結果一律轉成跟上面一樣的格式交給 applyResult()：同一套開發票、寄信、訂金／尾款邏輯。
- * 金鑰：ECPG_MERCHANT_ID／ECPG_HASH_KEY／ECPG_HASH_IV（請自己填）；沒設就用同一個綠界帳號的 ECPAY_* 那組。
- * 環境：ECPG_ENV（stage／prod），沒設就跟 ECPAY_ENV 一樣。 */
+ * 金鑰和環境：跟綠界付款頁共用 ECPAY_MERCHANT_ID／ECPAY_HASH_KEY／ECPAY_HASH_IV／ECPAY_ENV，不另外設。 */
 const ECPG_BASE = { stage: 'https://ecpg-stage.ecpay.com.tw', prod: 'https://ecpg.ecpay.com.tw' };
-function ecpgConfig(env) {
-  const mode = String(env.ECPG_ENV || env.ECPAY_ENV || 'stage').toLowerCase() === 'prod' ? 'prod' : 'stage';
-  const own = !!(env.ECPG_MERCHANT_ID && env.ECPG_HASH_KEY && env.ECPG_HASH_IV);
-  const merchantId = own ? env.ECPG_MERCHANT_ID : env.ECPAY_MERCHANT_ID, hashKey = own ? env.ECPG_HASH_KEY : env.ECPAY_HASH_KEY, hashIV = own ? env.ECPG_HASH_IV : env.ECPAY_HASH_IV;
-  if (!merchantId || !hashKey || !hashIV) return null;
-  return { mode, server: mode === 'prod' ? 'Prod' : 'Stage', base: ECPG_BASE[mode], merchantId: String(merchantId), hashKey: String(hashKey), hashIV: String(hashIV) };
+function ecpgConfig(env) { // 站內付 2.0 跟綠界付款頁是同一個商店、同一組金鑰（CÉON 12/07 打電話問過綠界），不另外分一組
+  const c = ecpayConfig(env);
+  if (!c.merchantId || !c.hashKey || !c.hashIV) return null;
+  const mode = c.prod ? 'prod' : 'stage';
+  return { mode, server: c.prod ? 'Prod' : 'Stage', base: ECPG_BASE[mode], merchantId: String(c.merchantId), hashKey: String(c.hashKey), hashIV: String(c.hashIV) };
 }
 async function ecpgCall(cfg, path, data, timeoutMs = 20e3) {
   const ac = new AbortController(); const tm = setTimeout(() => ac.abort(), timeoutMs);

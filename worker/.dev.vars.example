@@ -4,7 +4,3 @@ ECPAY_HASH_KEY=pwFHCqoQZGmho4w6
 ECPAY_HASH_IV=EkRm7iFT261dpevs
 ADMIN_KEY=local-test-admin
 
-# 信用卡付款面板（站內付 2.0）：不填就用上面 ECPAY_* 那組；要另外一組就填這三個（請自己填）
-# ECPG_MERCHANT_ID=
-# ECPG_HASH_KEY=
-# ECPG_HASH_IV=
