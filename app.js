@@ -409,7 +409,7 @@ async function viewDone(no, tries = 0) {
   const ST = { paid: '已付', awaiting_atm: '等待轉帳', pending: '確認中', failed: '沒有成功', unpaid: '還沒付' };
   const rows = [['訂單編號', o.no, 1], ['型號', m ? m.card : o.item]];
   if (dep) rows.push(['總價', nt(o.total), 1], ['訂金', `${nt(o.amount)}・${ST[o.status] || o.status}`], ['尾款', `${nt(b.amount)}・${ST[b.status] || b.status}`]);
-  else rows.push(['付款方式', payName(o.pay)], ['金額', nt(o.amount), 1]);
+  else rows.push(['付款方式', o.applePay ? 'Apple Pay' : payName(o.pay)], ['金額', nt(o.amount), 1]);
   (o.invoices || []).forEach(x => rows.push([`${x.what}發票`, x.no, 1]));
   const box = `<div class="box">${rows.map(r => `<div><span>${r[0]}</span><span${r[2] ? ' class="wide"' : ''}>${esc(r[1])}</span></div>`).join('')}</div>`;
   const test = o.test ? '<p class="testnote">這是綠界測試環境，沒有真的扣款。</p>' : '';

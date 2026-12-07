@@ -58,5 +58,14 @@ s = await st(d);
 ok('尾款付清 → 整筆全部付清', s.status === 'paid' && s.balance.status === 'paid', JSON.stringify(s.balance));
 ok('已付清不能再付', (await post('/ecpg/token', { kind: 'balance', parent: d })).s === 409);
 
+console.log('— Apple Pay');
+r = await post('/ecpg/token', { ...buyer, kind: 'order', model: 'V1' });
+const ap = r.j && r.j.ecpg && r.j.ecpg.no;
+ok('信用卡＋Apple Pay 一起要 Token，綠界接受', !!ap, JSON.stringify(r.j).slice(0, 120));
+{ const d = result(ap, 36900, 1, '5678'); d.OrderInfo.PaymentType = 'ApplePay'; await notify(d); }
+s = await q(ap);
+ok('Apple Pay 通知 → 已付款、顯示 Apple Pay', s.paid && /^Apple Pay/.test(s.method), JSON.stringify(s));
+ok('完成頁標 Apple Pay', (await st(ap)).applePay === true);
+
 console.log(`\n${pass} 過、${fail} 沒過`);
 process.exit(fail ? 1 : 0);

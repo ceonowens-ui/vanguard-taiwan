@@ -351,9 +351,10 @@ async function applyEcpg(env, d, src, ctx) {
     if (!t || t.status !== 'pending') return t;
     return applyResult(env, { MerchantTradeNo: no, RtnCode: String(d.RtnCode || '0'), RtnMsg: d.RtnMsg || '付款沒有成功' }, ctx);
   }
-  const t = await applyResult(env, { MerchantTradeNo: no, RtnCode: '1', TradeAmt: String(oi.TradeAmt || ''), TradeNo: String(oi.TradeNo || ''), PaymentType: 'Credit_CreditCard' }, ctx);
+  const apple = /apple/i.test(String(oi.PaymentType || ''));
+  const t = await applyResult(env, { MerchantTradeNo: no, RtnCode: '1', TradeAmt: String(oi.TradeAmt || ''), TradeNo: String(oi.TradeNo || ''), PaymentType: apple ? 'ApplePay' : 'Credit_CreditCard' }, ctx);
   const c4 = d.CardInfo && d.CardInfo.Card4No;
-  if (t && c4 && !t.card4) { t.card4 = String(c4).slice(-4); t.via = src; await putOrder(env, t); }
+  if (t && ((c4 && !t.card4) || (apple && !t.applePay))) { if (c4) t.card4 = String(c4).slice(-4); if (apple) t.applePay = true; t.via = src; await putOrder(env, t); }
   return t;
 }
 async function handleEcpgToken(request, env, url) {
@@ -394,7 +395,7 @@ async function handleEcpgToken(request, env, url) {
     itemName = deposit ? `${m.name} 訂金 x1` : `${m.name} x1`;
   }
   const r = await ecpgCall(cfg, 'GetTokenbyTrade', {
-    RememberCard: 1, PaymentUIType: 2, ChoosePaymentList: '1', // 1＝信用卡一次付清（不開分期）
+    RememberCard: 1, PaymentUIType: 2, ChoosePaymentList: '1,7', // 1＝信用卡一次付清（不開分期）、7＝Apple Pay（要先在綠界廠商後台做 Apple Pay 網域驗證才會出現）
     OrderInfo: { MerchantTradeDate: twTime(), MerchantTradeNo: t.no, TotalAmount: t.amount, ReturnURL: url.origin + '/ecpg-notify', TradeDesc: 'Vanguard Taiwan Preorder', ItemName: itemName.slice(0, 190) },
     CardInfo: { OrderResultURL: url.origin + '/ecpg-result', Redeem: '0' },
     ConsumerInfo: {
@@ -455,7 +456,7 @@ async function handleEcpgQuery(request, env, url) {
   const no = String(url.searchParams.get('no') || '').slice(0, 20);
   const t = /^VG\d{6}[A-Z0-9]{8}$/.test(no) ? await getOrder(env, no) : null;
   if (!t) return json({ ok: false, paid: false, status: 'unknown' }, 404, request, env);
-  return json({ ok: true, paid: t.status === 'paid', status: t.status, amount: t.amount, item: t.item, parent: t.parent || null, method: t.card4 ? '信用卡 •••• ' + t.card4 : '信用卡' }, 200, request, env);
+  return json({ ok: true, paid: t.status === 'paid', status: t.status, amount: t.amount, item: t.item, parent: t.parent || null, method: (t.applePay ? 'Apple Pay' : '信用卡') + (t.card4 ? ' •••• ' + t.card4 : '') }, 200, request, env);
 }
 
 /* ---------- 2. 更新訂單（伺服器通知與買家帶回都走這裡，重送不會重複處理） ---------- */
@@ -520,7 +521,7 @@ async function handleOrderStatus(request, env, no) {
   const b = o.balance ? { amount: o.balance.amount, status: o.balance.status, pay: o.balance.pay || null, atm: o.balance.atm || null, failMsg: o.balance.failMsg || null } : null;
   const invOf = async (no, what) => { const r = no ? await invGet(env, no) : null; return r && r.no && !r.voided ? { what, no: r.no, mail: (r.used || r.req || {}).t === 'mail' || (r.used || r.req || {}).t === 'ubn' } : null; };
   const invoices = (await Promise.all([invOf(o.no, o.kind === 'deposit' ? '訂金' : ''), invOf(o.balance && o.balance.status === 'paid' ? o.balance.no : null, '尾款')])).filter(Boolean);
-  return json({ ok: true, invoices, no: o.no, kind: o.kind || 'full', model: o.model, item: o.item, total: o.total || o.amount, amount: o.amount, pay: o.pay, status: o.status, atm: o.atm || null, failMsg: o.failMsg || null, balance: b, test: o.env !== 'prod' }, 200, request, env);
+  return json({ ok: true, invoices, no: o.no, kind: o.kind || 'full', model: o.model, item: o.item, total: o.total || o.amount, amount: o.amount, pay: o.pay, applePay: !!o.applePay, status: o.status, atm: o.atm || null, failMsg: o.failMsg || null, balance: b, test: o.env !== 'prod' }, 200, request, env);
 }
 
 /* ---------- 4. 賣家後台 ---------- */
@@ -540,7 +541,7 @@ async function handleAdmin(request, env, url) {
     return `${what}發票：<b style="color:#b00">${r && r.voided ? '已作廢' : r && r.err ? '開立失敗 ' + esc(r.err) : '還沒開'}</b> ${btn('issue', r && r.voided ? '重開' : '補開', `要開 ${what || ''}發票嗎？`)}<br>`;
   };
   const row = o => {
-    const pay = `${o.kind === 'deposit' ? '訂金' : '全額'} ${o.amount.toLocaleString()}・${o.pay === 'atm' ? 'ATM' : '信用卡'}：<b>${label[o.status] || o.status}</b>`;
+    const pay = `${o.kind === 'deposit' ? '訂金' : '全額'} ${o.amount.toLocaleString()}・${o.pay === 'atm' ? 'ATM' : o.applePay ? 'Apple Pay' : '信用卡'}：<b>${label[o.status] || o.status}</b>`;
     const bal = o.balance ? `<br>尾款 ${o.balance.amount.toLocaleString()}：<b>${label[o.balance.status] || o.balance.status}</b>${o.status === 'paid' && o.balance.status !== 'paid' ? `<br><small>付尾款連結：${esc(o.back)}#/done/${esc(o.no)}</small>` : ''}` : '';
     const all = o.status === 'paid' && (!o.balance || o.balance.status === 'paid');
     return `<tr class="${all ? 'paid' : o.status}"><td>${esc(o.createdAt.slice(0, 16).replace('T', ' '))}</td><td>${esc(o.no)}${o.env === 'prod' ? '' : '<br><small>測試</small>'}</td><td>${esc(o.item)}<br>總價 ${(o.total || o.amount).toLocaleString()}</td><td>${pay}${bal}${o.flag ? '<br>' + esc(o.flag) : ''}${all ? '<br><b>✓ 全部付清</b>' : ''}</td><td>${invCell(o.no, o.status === 'paid', o.kind === 'deposit' ? '訂金' : '')}${o.balance ? invCell(o.balance.no, o.balance.status === 'paid', '尾款') : ''}${o.invReq && o.invReq.t !== 'mail' ? `<small>${{ bar: '手機條碼 ', ubn: '統編 ', love: '捐贈 ' }[o.invReq.t]}${esc(o.invReq.v)}${o.invReq.n ? ' ' + esc(o.invReq.n) : ''}</small>` : ''}</td><td>${esc(o.name)}<br>${esc(o.phone)}<br>${esc(o.email)}<br>${esc(o.addr)}</td></tr>`;

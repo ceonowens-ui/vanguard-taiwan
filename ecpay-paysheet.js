@@ -261,6 +261,28 @@
       }).catch(failLoad);
     }
 
+    /* Apple Pay（ChoosePaymentList 有 7，而且網域在綠界通過驗證才會出現）：在綠界的畫面裡直接付完，不會給 PayToken，
+       綠界改叫這個全頁函式回報結果。前端收到的結果沒有簽名，不直接相信：去問後台（後台以綠界伺服器通知為準）。 */
+    window.getApplePayResultData = function (rd, errMsg) {
+      if (closed) return;
+      try { if (typeof rd === "string") rd = JSON.parse(rd); } catch (e) { rd = null; }
+      if (errMsg || !rd || String(rd.RtnCode) !== "1") {
+        if (rd || errMsg) { paying = false; pmFail(payBtn); banner((rd && rd.RtnMsg) || (en ? "Apple Pay was not completed. You have not been charged." : "Apple Pay 沒有完成，還沒扣款。")); }
+        return;
+      }
+      paying = true; pmBusy(payBtn);
+      var info = { no: o.no, email: o.email || "", item: o.item || "", amount: Number(o.amount || 0), method: "Apple Pay", status: "paid", t: Date.now() };
+      var tries = 0, ask = function () {
+        tries++;
+        fetch(api("/ecpg/query?no=" + encodeURIComponent(o.no)), { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (r) {
+          if (r && r.paid) { if (r.method) info.method = r.method; paying = false; saveLast(info); pmDone(payBtn, function () { close(false); if (o.onPaid) o.onPaid(info); }); return; }
+          if (tries < 12) setTimeout(ask, 1500);
+          else { paying = false; saveLast(info); close(false); if (o.onPaid) o.onPaid(info); }   // 綠界說成功但通知還沒到：交給完成頁繼續確認
+        }).catch(function () { if (tries < 12) setTimeout(ask, 1500); else { paying = false; close(false); if (o.onPaid) o.onPaid(info); } });
+      };
+      ask();
+    };
+
     payBtn.addEventListener("click", function () {
       if (payBtn.disabled) return; pmBusy(payBtn);
       var info = { no: o.no, email: o.email || "", item: o.item || "", amount: Number(o.amount || 0), method: payMethod(sh, en), status: "paid", t: Date.now() };
