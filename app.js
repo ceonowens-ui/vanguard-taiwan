@@ -60,6 +60,8 @@ const MODELS = [
     uses: ['人聲', '鼓', '木吉他'], tracks: [],
   },
 ];
+// 現貨排前面（首頁、列表都照這個順序）
+MODELS.sort((x, y) => (y.stock ? 1 : 0) - (x.stock ? 1 : 0));
 const CATS = ['全部', '人聲', '樂器', '立體', '真空管'];
 const ATM_MAX = 200000; // 綠界 ATM 單筆上限，超過只能刷卡（後台也有同樣檢查）
 // CÉON 2026-12-08：V13、V1、V1S 是台灣現貨，付全額、2 個工作天內黑貓寄出；
@@ -295,7 +297,7 @@ function viewOrder(id) {
       <span>我已閱讀並同意 <a href="#/terms">購買須知</a> 和 <a href="#/privacy">隱私權政策</a></span></label>
     <div class="err" id="err"></div>
     <div class="total"><div class="row"><span class="label">${dep ? '今天先付訂金' : 'TOTAL'}</span><b>${nt(charge)}</b></div>
-      ${dep ? `<div class="row2">總價 ${nt(m.price)}，尾款 ${nt(m.price - dep)} 到貨後付</div>` : ''}
+      ${dep ? `<div class="row2">總價 ${nt(m.price)}，尾款 ${nt(m.price - dep)} 原廠寄出前付</div>` : ''}
       <button class="btn" id="go">${goText()}</button></div>
   </div>`;
   app.querySelector('.back').onclick = back;
