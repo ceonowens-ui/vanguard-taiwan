@@ -1,0 +1,6 @@
+# 本機測試用：綠界官方公開的「測試」特店（不是正式帳號，不會真的扣款）
+ECPAY_MERCHANT_ID=3002607
+ECPAY_HASH_KEY=pwFHCqoQZGmho4w6
+ECPAY_HASH_IV=EkRm7iFT261dpevs
+ADMIN_KEY=local-test-admin
+

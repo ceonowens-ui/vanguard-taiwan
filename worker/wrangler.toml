@@ -1,0 +1,33 @@
+name = "vanguard-tw-api-test"
+main = "worker.js"
+compatibility_date = "2026-05-01"
+
+# ===== 測試後台（預設）：綠界測試環境，不會真的扣款、發票是假的 =====
+# 本機：npx wrangler dev --config worker/wrangler.toml --local
+# 部署測試後台：npx wrangler deploy --config worker/wrangler.toml
+[[kv_namespaces]]
+binding = "ORDERS"
+id = "5053e9a0c8b1454c9d9d6f2a12281155"
+
+[vars]
+ECPAY_ENV = "stage"
+INV_ENV = "stage"
+# 允許付款後跳回的 App 網址（逗號分隔）
+APP_ORIGINS = "https://vanguard-tw-test.pages.dev,http://localhost:8790,http://192.168.0.110:8790,https://ceonowens-ui.github.io"
+
+# ===== 正式後台：等 CÉON 說「上線」才部署 =====
+# 部署：npx wrangler deploy --config worker/wrangler.toml --env production
+# 金鑰（和 CHANCE 同一個綠界帳號：夏米爾企業社）只用指令設定，不寫進檔案：
+#   worker/setup-prod.sh 會一個一個問，貼在你自己的終端機裡
+[env.production]
+name = "vanguard-tw-api"
+
+[[env.production.kv_namespaces]]
+binding = "ORDERS"
+id = "a70762c685154efdb64523ca2e5e912a"
+
+[env.production.vars]
+ECPAY_ENV = "prod"
+INV_ENV = "prod"
+# App 放在 GitHub Pages：https://ceonowens-ui.github.io/vanguard-taiwan/
+APP_ORIGINS = "https://ceonowens-ui.github.io"
