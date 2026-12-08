@@ -1,7 +1,7 @@
 // 金流＋發票測試：先跑本機後台（npx wrangler dev --config worker/wrangler.toml --local --port 8788），再 node worker/test/run.mjs
 // 用的是綠界公開測試帳號，不會扣款；發票開在綠界測試環境，是假發票。
 import { checkMac } from '../worker.js';
-const API = process.env.API || 'http://localhost:8788', K = 'pwFHCqoQZGmho4w6', IV = 'EkRm7iFT261dpevs', AGREE = '2026-12-05', ADMIN = 'local-test-admin';
+const API = process.env.API || 'http://localhost:8788', K = 'pwFHCqoQZGmho4w6', IV = 'EkRm7iFT261dpevs', AGREE = '2026-12-08', ADMIN = 'local-test-admin';
 const sign = async p => { p.CheckMacValue = await checkMac(p, K, IV); return p; };
 const post = async (path, p, s = true) => { if (s) await sign(p); const r = await fetch(API + path, { method: 'POST', body: new URLSearchParams(p), redirect: 'manual' }); return { s: r.status, t: await r.text() }; };
 const st = async no => (await (await fetch(API + '/order/' + no)).json());

@@ -1,7 +1,7 @@
 /*
- * Vanguard 台灣預購 — 綠界金流後台（Cloudflare Worker）
+ * Vanguard 台灣購買 — 綠界金流後台（Cloudflare Worker）
  *
- *  POST /checkout          App 送出預購 → 存訂單 → 自動轉到綠界付款頁（超過 10 萬先付 30% 訂金）
+ *  POST /checkout          App 送出訂單 → 存訂單 → 自動轉到綠界付款頁（向原廠叫貨的型號先付 30% 訂金）
  *  POST /checkout-balance  訂金付清後付尾款
  *  POST /ecpg/…            信用卡：綠界站內付 2.0 付款面板（見下面 1c）；ATM 照舊走 /checkout
  *  POST /ecpay/notify      綠界「伺服器」付款通知（ReturnURL）→ 驗簽後改成已付款
@@ -21,20 +21,20 @@
  */
 
 const MODELS = {
-  V13: { name: 'Vanguard V13 GEN2', price: 42800, lead: '約 3–4 週' },
-  V24: { name: 'Vanguard V24', price: 308900, lead: '約 7–9 週' },
-  V14: { name: 'Vanguard V14', price: 173900, lead: '約 7–9 週' },
-  V1S: { name: 'Vanguard V1S + LOLLI GEN2', price: 69900, lead: '約 4–6 週' },
-  V1: { name: 'Vanguard V1 + LOLLI GEN2', price: 36900, lead: '約 4–6 週' },
+  // stock：台灣現貨（付全額、2 個工作天內黑貓寄出）；沒有 stock 的向美國原廠叫貨（先付 30% 訂金，約 2 週 FedEx 直送）
+  V13: { name: 'Vanguard V13 GEN2', price: 42800, stock: true },
+  V24: { name: 'Vanguard V24', price: 308900 },
+  V14: { name: 'Vanguard V14', price: 173900 },
+  V1S: { name: 'Vanguard V1S + LOLLI GEN2', price: 69900, stock: true },
+  V1: { name: 'Vanguard V1 + LOLLI GEN2', price: 36900, stock: true },
 };
 const ATM_EXPIRE_DAYS = 3;
 // 綠界 ATM 單筆有上限：測試站 NT$173,900 可以、NT$308,900 不行，所以 20 萬以上只開放刷卡
 const ATM_MAX = 200000;
-// 超過 10 萬的型號（V14、V24）先付總價 30% 訂金，尾款到貨後付清（App 也有同樣規則）
-const DEPOSIT_OVER = 100000;
+// CÉON 2026-12-08：向原廠叫貨的型號（V14、V24）先付總價 30% 訂金，原廠寄出前付尾款（App 也有同樣規則）
 const DEPOSIT_RATE = 0.3;
 // 購買須知／隱私權政策的版本（App 送出時要帶同一個版本，代表買家同意的是這一版）
-const TERMS_VERSION = '2026-12-05';
+const TERMS_VERSION = '2026-12-08';
 
 /* ---------- 綠界 ---------- */
 function ecpayConfig(env) {
@@ -112,7 +112,7 @@ async function ecpayForm(env, url, t) {
     MerchantTradeDate: twTime(),
     PaymentType: 'aio',
     TotalAmount: String(t.amount),
-    TradeDesc: 'Vanguard Taiwan Preorder',
+    TradeDesc: 'Vanguard Taiwan Order',
     ItemName: t.itemName,
     ReturnURL: url.origin + '/ecpay/notify',
     ChoosePayment: t.pay === 'atm' ? 'ATM' : 'Credit',
@@ -135,7 +135,7 @@ async function ecpayForm(env, url, t) {
 <p style="font-size:17px">正在前往綠界安全付款頁…</p><script>document.forms[0].submit()</script></body></html>`);
 }
 const cfgReady = env => { const c = ecpayConfig(env); return !!(c.merchantId && c.hashKey && c.hashIV); };
-const depositOf = price => (price > DEPOSIT_OVER ? Math.round(price * DEPOSIT_RATE / 100) * 100 : 0);
+const depositOf = m => (m.stock ? 0 : Math.round(m.price * DEPOSIT_RATE / 100) * 100);
 
 /* ---------- 綠界 B2C 電子發票（夏米爾企業社開立，做法同 CHANCE 正式後台 m61/m70） ----------
  * 每收到一筆錢就開一張：全額一張；訂金一張、尾款一張（預收款收到就要開發票）。
@@ -254,7 +254,7 @@ function atmExpired(atm) {
   return String(atm.expire).slice(0, 10) < today;
 }
 
-/* ---------- 1. App 送出預購（超過 10 萬先付訂金） ---------- */
+/* ---------- 1. App 送出訂單（向原廠叫貨的先付訂金） ---------- */
 async function handleCheckout(request, env, url) {
   const f = Object.fromEntries(new URLSearchParams(await request.text()));
   const back = safeBack(env, f.back || '');
@@ -271,7 +271,7 @@ async function handleCheckout(request, env, url) {
   if (f.agree !== TERMS_VERSION) return page('請先同意購買須知', '請回 App 勾選同意「購買須知」與「隱私權政策」後再付款。', back + '#/order/' + f.model);
   const invReq = invClean(f);
   if (invReq.err) return page('發票資料不對', invReq.err + '。請回 App 修改，還沒付款、不會扣款。', back + '#/order/' + f.model);
-  const deposit = depositOf(m.price);
+  const deposit = depositOf(m);
   const charge = deposit || m.price;
   if (pay === 'atm' && charge > ATM_MAX) return page('請改用信用卡', '這筆金額超過 ATM 轉帳上限，請改用信用卡一次付清。', back + '#/order/' + f.model);
   if (!cfgReady(env)) return page('金流尚未設定', '金流尚未設定好，請稍後再試，或直接聯絡我們。', back);
@@ -383,7 +383,7 @@ async function handleEcpgToken(request, env, url) {
     if (f.agree !== TERMS_VERSION) return json({ ok: false, message: '請先勾選同意購買須知和隱私權政策。' }, 400, request, env);
     const invReq = invClean(f);
     if (invReq.err) return json({ ok: false, message: invReq.err + '。' + NOT_CHARGED }, 400, request, env);
-    const deposit = depositOf(m.price);
+    const deposit = depositOf(m);
     t = {
       no: newTradeNo(), kind: deposit ? 'deposit' : 'full', model: f.model, item: m.name, total: m.price, amount: deposit || m.price, pay: 'card',
       name, phone, addr, email, status: 'pending', createdAt: new Date().toISOString(),
@@ -396,7 +396,7 @@ async function handleEcpgToken(request, env, url) {
   }
   const r = await ecpgCall(cfg, 'GetTokenbyTrade', {
     RememberCard: 1, PaymentUIType: 2, ChoosePaymentList: '1,7', // 1＝信用卡一次付清（不開分期）、7＝Apple Pay（要先在綠界廠商後台做 Apple Pay 網域驗證才會出現）
-    OrderInfo: { MerchantTradeDate: twTime(), MerchantTradeNo: t.no, TotalAmount: t.amount, ReturnURL: url.origin + '/ecpg-notify', TradeDesc: 'Vanguard Taiwan Preorder', ItemName: itemName.slice(0, 190) },
+    OrderInfo: { MerchantTradeDate: twTime(), MerchantTradeNo: t.no, TotalAmount: t.amount, ReturnURL: url.origin + '/ecpg-notify', TradeDesc: 'Vanguard Taiwan Order', ItemName: itemName.slice(0, 190) },
     CardInfo: { OrderResultURL: url.origin + '/ecpg-result', Redeem: '0' },
     ConsumerInfo: {
       MerchantMemberID: 'm' + (await sha256Hex('vgm|' + email)).slice(0, 40), // 同一個 Email 下次會看到「上次用的卡」（卡存在綠界，不在我們這）
@@ -548,7 +548,7 @@ async function handleAdmin(request, env, url) {
   };
   return html(`<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Vanguard 訂單</title>
 <style>body{font-family:system-ui,sans-serif;margin:16px;font-size:15px}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ddd;padding:10px 8px;text-align:left;vertical-align:top}tr.paid b{color:#0a7a2f}tr.failed b{color:#b00}tr.awaiting_atm b{color:#a66b00}small{color:#666;font-size:13px;word-break:break-all}</style></head>
-<body><h2>Vanguard 預購訂單（${list.length} 筆）</h2><table><tr><th>時間</th><th>訂單編號</th><th>型號</th><th>付款</th><th>發票</th><th>買家</th></tr>${list.map(row).join('')}</table></body></html>`);
+<body><h2>Vanguard 訂單（${list.length} 筆）</h2><table><tr><th>時間</th><th>訂單編號</th><th>型號</th><th>付款</th><th>發票</th><th>買家</th></tr>${list.map(row).join('')}</table></body></html>`);
 }
 
 async function handleAdminInvoice(request, env) {
@@ -575,20 +575,26 @@ const nt = n => 'NT$' + Number(n).toLocaleString('en-US');
 async function notifyPaid(env, o, what) {
   const link = `${o.back}#/done/${o.no}`;
   const info = `訂單編號：<b>${esc(o.no)}</b><br>型號：${esc(o.item)}<br>商品總價：${nt(o.total || o.amount)}`;
-  const lead = (MODELS[o.model] && MODELS[o.model].lead) || '約 3–4 週';
-  let msg, sub;
+  const stock = !!(MODELS[o.model] && MODELS[o.model].stock);
+  let msg, sub, todo;
   if (what === 'deposit') {
-    sub = '訂金付款完成'; msg = `我們收到您的訂金 ${nt(o.amount)} 了，會向美國原廠叫貨，${lead}到貨。<br>尾款 ${nt(o.balance.amount)} 請在到貨通知後 7 天內付清：<a href="${esc(link)}">${esc(link)}</a><br>付訂金後 24 小時內可以取消並全額退款；之後已向原廠下單，因個人因素取消，訂金不退。原廠延遲可以取消並全額退款。`;
+    sub = '訂金付款完成'; todo = '【要向原廠下單】';
+    msg = `我們收到您的訂金 ${nt(o.amount)} 了，會向美國原廠叫貨，約 2 週做好。<br>原廠寄出前會再 Email 通知您，請在通知後 7 天內付清尾款 ${nt(o.balance.amount)}，付清後原廠用 FedEx 直接寄到您家：<a href="${esc(link)}">${esc(link)}</a><br>FedEx 從美國寄來時，海關會傳 EZ WAY 實名認證簡訊給您，請按確認；關稅和運費由我們負擔。<br>付訂金後 24 小時內可以取消並全額退款；之後已向原廠下單，因個人因素取消，訂金不退。超過 2 週還沒寄出或原廠延遲，可以取消並全額退款。`;
   } else if (what === 'balance') {
-    sub = '尾款付款完成'; msg = `我們收到您的尾款 ${nt(o.balance.amount)} 了，這筆訂單已全部付清，我們會盡快出貨。`;
+    sub = '尾款付款完成'; todo = '【請原廠 FedEx 寄出】';
+    msg = `我們收到您的尾款 ${nt(o.balance.amount)} 了，這筆訂單已全部付清，原廠會用 FedEx 直接寄到您家。<br>海關會傳 EZ WAY 實名認證簡訊給您，請按確認，包裹才不會卡在海關。`;
+  } else if (stock) {
+    sub = '付款完成'; todo = '【要寄貨・2 個工作天內黑貓】';
+    msg = `我們收到您的付款 ${nt(o.amount)} 了。這支是台灣現貨，會在 2 個工作天內用黑貓宅急便寄出，寄出時會再通知您。<br>建議開箱時錄影；運送中撞壞，請在收到後 24 小時內傳照片給我們，我們直接換新。`;
   } else {
-    sub = '付款完成'; msg = `我們收到您的付款 ${nt(o.amount)} 了，會向美國原廠叫貨，${lead}到貨，出貨時會再通知您。`;
+    sub = '付款完成'; todo = '【要向原廠下單】';
+    msg = `我們收到您的付款 ${nt(o.amount)} 了，會向美國原廠叫貨，約 2 週用 FedEx 直接寄到您家。海關會傳 EZ WAY 實名認證簡訊給您，請按確認。`;
   }
-  await sendMail(env, o.email, `Vanguard 預購${sub} · ${o.no}`, `${esc(o.name)} 您好，<br><br>${msg}<br><br>${info}`);
-  await sendMail(env, env.SELLER_EMAIL, `${sub} · ${o.item}`, `${info}<br>買家：${esc(o.name)} ${esc(o.phone)}<br>${esc(o.email)}<br>${esc(o.addr)}`);
+  await sendMail(env, o.email, `Vanguard ${sub} · ${o.no}`, `${esc(o.name)} 您好，<br><br>${msg}<br><br>${info}`);
+  await sendMail(env, env.SELLER_EMAIL, `${todo} ${sub} · ${o.item}`, `${info}<br>買家：${esc(o.name)} ${esc(o.phone)}<br>${esc(o.email)}<br>收件地址：${esc(o.addr)}`);
 }
 async function notifyAtm(env, o, t) {
-  await sendMail(env, o.email, `Vanguard 預購 ATM 轉帳資訊 · ${o.no}`, `${esc(o.name)} 您好，<br><br>請在 <b>${esc(t.atm.expire)}</b> 前轉帳：<br>銀行代碼：<b>${esc(t.atm.bankCode)}</b><br>帳號：<b>${esc(t.atm.account)}</b><br>金額：${nt(t.amount)}<br><br>轉帳完成後會再寄確認信給您。`);
+  await sendMail(env, o.email, `Vanguard ATM 轉帳資訊 · ${o.no}`, `${esc(o.name)} 您好，<br><br>請在 <b>${esc(t.atm.expire)}</b> 前轉帳：<br>銀行代碼：<b>${esc(t.atm.bankCode)}</b><br>帳號：<b>${esc(t.atm.account)}</b><br>金額：${nt(t.amount)}<br><br>轉帳完成後會再寄確認信給您。`);
 }
 
 /* ---------- 路由 ---------- */

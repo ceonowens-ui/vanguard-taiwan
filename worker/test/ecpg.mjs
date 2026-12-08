@@ -1,7 +1,7 @@
 // 信用卡付款面板（綠界站內付 2.0）測試：先跑本機後台（npx wrangler dev --config worker/wrangler.toml --local --port 8788），再 node worker/test/ecpg.mjs
 // 拿 Token 會真的連綠界「測試環境」（公開測試帳號，不會扣款）；付款結果用公開測試金鑰自己加密，模擬綠界送來的通知。
 import { invEncrypt } from '../worker.js';
-const API = process.env.API || 'http://localhost:8788', AGREE = '2026-12-05';
+const API = process.env.API || 'http://localhost:8788', AGREE = '2026-12-08';
 const CFG = { merchantId: '3002607', hashKey: 'pwFHCqoQZGmho4w6', hashIV: 'EkRm7iFT261dpevs' }; // 綠界官方公開的測試特店
 const buyer = { name: '測試買家', phone: '0912345678', addr: '台北市信義區測試路 1 號', email: 'test@example.com', back: 'http://localhost:8790/', agree: AGREE };
 const post = async (path, obj) => { const r = await fetch(API + path, { method: 'POST', headers: { 'content-type': 'text/plain;charset=UTF-8' }, body: JSON.stringify(obj) }); return { s: r.status, j: await r.json().catch(() => null) }; };
@@ -33,6 +33,10 @@ let s = await q(a);
 ok('通知後＝已付款、記卡號末四碼', s.paid && /2222$/.test(s.method), JSON.stringify(s));
 ok('重送通知不出錯', (await notify(result(a, 42800))).t === '1|OK');
 ok('完成頁查得到', (await st(a)).status === 'paid');
+
+console.log('— 現貨型號付全額');
+for (const [mm, amt] of [['V1S', 69900], ['V1', 36900]]) { const x = await post('/ecpg/token', { ...buyer, kind: 'order', model: mm }); ok(`${mm} 現貨付全額 ${amt}`, x.j && x.j.ecpg && x.j.ecpg.amount === amt && !x.j.ecpg.deposit, JSON.stringify(x.j).slice(0, 120)); }
+ok('V24 叫貨先付 30% = 92,700', (await post('/ecpg/token', { ...buyer, kind: 'order', model: 'V24' })).j.ecpg.amount === 92700);
 
 console.log('— 3D 驗證回來（失敗）');
 r = await post('/ecpg/token', { ...buyer, kind: 'order', model: 'V1' });

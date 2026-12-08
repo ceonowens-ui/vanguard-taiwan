@@ -1,15 +1,15 @@
-/* VANGUARD 台灣 — 手機預購 App（測試版） */
+/* VANGUARD 台灣 — 手機購買 App（測試版） */
 const MODELS = [
   {
     id: 'V13', name: 'V13', card: 'V13 GEN2', line: 'VANGUARD · GEN2', kind: '真空管電容麥克風', type: '真空管電容',
-    price: 42800, lead: '約 3–4 週', cats: ['人聲', '樂器', '真空管'], heroPos: 'center 18%',
+    price: 42800, stock: true, lead: '付款後 2 個工作天內寄出', cats: ['人聲', '樂器', '真空管'], heroPos: 'center 18%',
     // CÉON 2026-12-05：首頁循環動畫（Lovart MAGI-2 首尾幀）：機身變透明、真空管發黃光，再變回原本，9.2 秒
     motion: 'img/motion-v13.mp4?v=2',
     specs: [['9', '種指向'], ['TUBE', '手挑真空管'], ['USA', '美國組裝']],
     desc: '聲音溫暖、厚實、有空氣感。人聲錄進去像唱片，不是冷冰冰的數位感。',
     details: [
       ['HAND-PICKED TUBES', '手挑真空管、金色振膜，溫暖厚實的聲音從這裡來。', 342 / 465],
-      ['EVERYTHING INCLUDED', '附 PSU-13 電源、木盒、避震架與專用線材。', 342 / 475],
+      ['EVERYTHING INCLUDED', '附 PS-13 電源、木盒、避震架與專用線材。', 342 / 475],
       ['BUILT FOR THE ROOM', '放進錄音室，人聲、配音、木吉他都適合。', 342 / 472],
     ],
     uses: ['人聲', '配音', '木吉他'],
@@ -17,7 +17,7 @@ const MODELS = [
   },
   {
     id: 'V24', name: 'V24', card: 'V24', line: 'VANGUARD · TUBE', kind: '立體真空管麥克風', type: '立體真空管',
-    price: 308900, lead: '約 7–9 週', cats: ['樂器', '立體', '真空管'], heroPos: 'center 20%',
+    price: 308900, lead: '付款後約 2 週到貨', cats: ['樂器', '立體', '真空管'], heroPos: 'center 20%',
     specs: [['2×9', '種指向'], ['CK12', '雙振膜'], ['120°', '可轉・15° 一格']],
     desc: '兩顆 CK12 振膜同軸疊放，每顆 9 種指向，X/Y、M/S、Blumlein 一支搞定。',
     details: [
@@ -28,7 +28,7 @@ const MODELS = [
   },
   {
     id: 'V14', name: 'V14', card: 'V14', line: 'VANGUARD · TUBE', kind: '可變電壓真空管麥克風', type: '可變電壓真空管',
-    price: 173900, lead: '約 7–9 週', cats: ['人聲', '樂器', '真空管'], heroPos: 'center 18%',
+    price: 173900, lead: '付款後約 2 週到貨', cats: ['人聲', '樂器', '真空管'], heroPos: 'center 18%',
     specs: [['CK12', '經典振膜'], ['6072A', 'GE 真空管'], ['VV', '可變電壓']],
     desc: 'BeesNeez CK12 振膜加 GE 6072A 真空管，獨家可變電壓，還能切換三種高頻個性。',
     details: [
@@ -39,7 +39,7 @@ const MODELS = [
   },
   {
     id: 'V1S', name: 'V1S', card: 'V1S + LOLLI', line: 'VANGUARD · GEN2 + LOLLI', kind: '筆式電容麥克風・一對＋LOLLI 大振膜', type: '筆式立體對＋大振膜',
-    price: 69900, lead: '約 4–6 週', cats: ['樂器', '立體'], heroPos: 'center 25%',
+    price: 69900, stock: true, lead: '付款後 2 個工作天內寄出', cats: ['樂器', '立體'], heroPos: 'center 25%',
     specs: [['PAIR', '配對一對'], ['6', '種指向'], ['10', '顆可換振膜']],
     desc: '配對好的一對筆式麥克風，加兩顆 LOLLI 大振膜膠囊，共 10 顆振膜、6 種指向。鼓、鋼琴、木吉他立體收音都能用。',
     details: [
@@ -50,7 +50,7 @@ const MODELS = [
   },
   {
     id: 'V1', name: 'V1', card: 'V1 + LOLLI', line: 'VANGUARD · GEN2 + LOLLI', kind: '筆式電容麥克風＋LOLLI 大振膜', type: '筆式＋大振膜',
-    price: 36900, lead: '約 4–6 週', cats: ['人聲', '樂器'], heroPos: 'center 12%',
+    price: 36900, stock: true, lead: '付款後 2 個工作天內寄出', cats: ['人聲', '樂器'], heroPos: 'center 12%',
     specs: [['5', '顆可換振膜'], ['6', '種指向'], ['34', 'mm 大振膜']],
     desc: '一支筆式麥克風，加上 LOLLI 大振膜膠囊，共 5 顆振膜、6 種指向。人聲、木吉他、鼓都能用，一支抵好幾支。',
     details: [
@@ -62,22 +62,26 @@ const MODELS = [
 ];
 const CATS = ['全部', '人聲', '樂器', '立體', '真空管'];
 const ATM_MAX = 200000; // 綠界 ATM 單筆上限，超過只能刷卡（後台也有同樣檢查）
-// CÉON 2026-12-05：超過十萬的型號（V14、V24）先付總價 30% 訂金，到貨後付尾款（後台 worker.js 也有同樣規則）
-const DEPOSIT_OVER = 100000, DEPOSIT_RATE = 0.3, CANCEL_HOURS = 24;
-const TERMS_VERSION = '2026-12-05'; // 購買須知／隱私權政策的版本；改內容時這裡和後台 worker.js 要一起改
-const depositOf = m => m.price > DEPOSIT_OVER ? Math.round(m.price * DEPOSIT_RATE / 100) * 100 : 0;
+// CÉON 2026-12-08：V13、V1、V1S 是台灣現貨，付全額、2 個工作天內黑貓寄出；
+// V14、V24 要向美國原廠叫貨，先付總價 30% 訂金，約 2 週原廠用 FedEx 直接寄到客人家，寄出前付尾款（後台 worker.js 也有同樣規則）
+const DEPOSIT_RATE = 0.3, CANCEL_HOURS = 24, ORDER_WEEKS = 2;
+const TERMS_VERSION = '2026-12-08'; // 購買須知／隱私權政策的版本；改內容時這裡和後台 worker.js 要一起改
+const depositOf = m => m.stock ? 0 : Math.round(m.price * DEPOSIT_RATE / 100) * 100;
+const shipBy = m => m.stock ? '黑貓宅急便寄到你家' : '美國原廠用 FedEx 直接寄到你家';
+const STOCK_TAG = m => m.stock ? '現貨' : '向原廠叫貨';
 // 賣家資料（和 CHANCE 同一家：夏米爾企業社，綠界金流與電子發票也是同一個帳號）
 const SELLER = {
   name: '夏米爾企業社', taxId: '38472654', rep: '張紫瑩', addr: '臺北市中正區懷寧街76號',
   email: 'heartbeats0693@gmail.com',
   // 依 Vanguard 美國官網：麥克風 5 年、真空管 90 天。台灣售出的保固要跟原廠書面確認。
   // CÉON 2026-12-05：不在台灣修，一律寄回美國原廠；30 天內有問題直接換新；維修期間借備用麥克風。
-  warranty: '麥克風 5 年、真空管 90 天', replaceDays: 30, phone: '（待補：客服電話）', courier: '（待補：物流公司）',
+  // CÉON 2026-12-08：產品本身的問題我們處理（含運費）；人為造成的，運費和維修費由客人付。客服先只用 Email。
+  warranty: '麥克風 5 年、真空管 90 天', replaceDays: 30, phone: '', courier: '黑貓宅急便（台灣現貨）、FedEx（美國原廠直送）',
 };
 const INV_TYPES = [
   ['mail', '寄到 Email'], ['bar', '存到手機條碼'], ['ubn', '公司報帳（統一編號）'], ['love', '捐贈發票'],
 ];
-const todo = s => s.startsWith('（待補') ? `<span class="todo">${esc(s)}</span>` : esc(s);
+const todo = s => String(s).startsWith('（待補') ? `<span class="todo">${esc(s)}</span>` : esc(s);
 // 金流後台網址：在這台電腦或家裡 Wi-Fi 測試時用本機後台；上線後換成正式網址
 const LOCAL = location.hostname === 'localhost' || /^\d+\.\d+\.\d+\.\d+$/.test(location.hostname);
 // 網址加 ?api=test 會改用測試後台（綠界測試環境，不扣款），同一個分頁從綠界回來也記得
@@ -155,11 +159,11 @@ function viewList() {
   const items = MODELS.filter(m => cat === '全部' || m.cats.includes(cat));
   app.innerHTML = `<div class="page list-page">
     <h1>MICROPHONES</h1>
-    <p class="sub">台灣總代理・含稅含運・接單訂製</p>
+    <p class="sub">含稅含運・現貨 2 個工作天寄出</p>
     <div class="chips">${CATS.map(c => `<button data-cat="${c}" class="${c === cat ? 'on' : ''}">${c}</button>`).join('')}</div>
     <div class="grid">${items.map(m => `<a class="card" href="#/p/${m.id}">
       <img src="${cover(m)}" alt="Vanguard ${esc(m.card)}" loading="lazy">
-      <div class="m">${esc(m.card)}</div><div class="t">${esc(m.type)}</div><div class="p">${nt(m.price)}</div>
+      <div class="m">${esc(m.card)}</div><div class="t">${esc(m.type)}</div><div class="p">${nt(m.price)}</div><div class="stk ${m.stock ? 'on' : ''}">${STOCK_TAG(m)}</div>
     </a>`).join('')}</div>
   </div>`;
   app.querySelectorAll('.chips button').forEach(b => b.onclick = () => { sessionStorage.setItem('vg_cat', b.dataset.cat); viewList(); });
@@ -191,17 +195,17 @@ function viewProduct(id) {
       <div class="sec"><div class="label">SUITED FOR</div><div class="pills">${m.uses.map(u => `<span>${esc(u)}</span>`).join('')}</div></div>
       ${m.tracks.length ? `<div class="sec"><div class="label">LISTEN</div><div class="tracks">${m.tracks.map((t, i) => trackRow(m, i)).join('')}</div></div>` : ''}
       <div class="sec"><div class="label">DETAILS</div><div class="rows">
-        <div><span>交期</span><span>付款後${esc(m.lead)}</span></div>
-        <div><span>運費</span><span>含稅含運・全台免運</span></div>
-        ${depositOf(m) ? `<div><span>付款</span><span>先付 30% 訂金 ${nt(depositOf(m))}，到貨後付尾款</span></div>` : ''}
-        <div><span>保固</span><span>美國原廠保固 5 年・${SELLER.replaceDays} 天內有問題換新</span></div>
+        <div><span>${m.stock ? '現貨' : '叫貨'}</span><span>${esc(m.lead)}</span></div>
+        <div><span>寄送</span><span>${shipBy(m)}・含稅含運</span></div>
+        ${depositOf(m) ? `<div><span>付款</span><span>先付 30% 訂金 ${nt(depositOf(m))}，原廠寄出前付尾款</span></div>` : ''}
+        <div><span>保固</span><span>5 年・${SELLER.replaceDays} 天內有問題換新</span></div>
         <div><span>保存</span><span>不用時請放防潮箱</span></div>
         <div><span>退貨</span><span>收到後 7 天內可無條件退貨</span></div>
       </div>
       <a class="textlink" href="#/terms">完整購買須知 ›</a></div>
     </div>
-    <div class="buybar"><div><div class="price">${nt(m.price)}</div><small>${depositOf(m) ? `先付訂金 ${nt(depositOf(m))}` : '含稅含運'}</small></div>
-      <a class="btn" href="#/order/${m.id}">立即預購</a></div>
+    <div class="buybar"><div><div class="price">${nt(m.price)}</div><small>${depositOf(m) ? `先付訂金 ${nt(depositOf(m))}` : '現貨・含稅含運'}</small></div>
+      <a class="btn" href="#/order/${m.id}">${m.stock ? '立即購買' : '訂購'}</a></div>
   </div>`;
   app.querySelector('.back').onclick = back;
   const fav = app.querySelector('.fav');
@@ -218,7 +222,7 @@ function trackRow(m, i) {
 }
 function bindTracks() { app.querySelectorAll('.track').forEach(b => b.onclick = () => togglePlay(b.dataset.key)); }
 
-/* ---------- 預購 ---------- */
+/* ---------- 下單 ---------- */
 const BACK_BTN = `<button class="icon-btn back topbar-static" aria-label="返回">${ICON.back.replace('<svg', '<svg style="width:24px;height:24px;stroke:#fff;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round"')}</button>`;
 const payName = p => p === 'atm' ? 'ATM 轉帳' : '信用卡一次付清';
 // 用一般表單送到金流後台，後台會轉到綠界付款頁（金額一律由後台決定）
@@ -248,20 +252,20 @@ function viewOrder(id) {
   const goText = () => pay === 'atm' ? '前往綠界取得轉帳帳號' : dep ? `付訂金 ${nt(charge)}` : `付款 ${nt(charge)}`;
   app.innerHTML = `<div class="page op ${dep ? 'has-dep' : ''}">
     ${BACK_BTN}
-    <h1>PREORDER</h1><p class="sub">確認預購</p>
+    <h1>CHECKOUT</h1><p class="sub">${m.stock ? '現貨・2 個工作天內寄出' : '向原廠叫貨・約 2 週到貨'}</p>
     <div class="hr"></div>
     <div class="item"><img src="${cover(m)}" alt=""><div><b>${esc(m.card)}</b><span>${esc(m.kind)}・1 支</span><div class="p">${nt(m.price)}</div></div></div>
     <div class="hr" style="margin-top:0"></div>
     ${dep ? `<div class="sec" style="margin-top:32px"><div class="label">訂金與尾款</div>
       <div class="rows">
         <div><span>今天先付訂金</span><span>${nt(dep)}</span></div>
-        <div><span>到貨後付尾款</span><span>${nt(m.price - dep)}</span></div>
+        <div><span>原廠寄出前付尾款</span><span>${nt(m.price - dep)}</span></div>
       </div>
       <ul class="notes">
-        <li>這支原廠接單製作、售出不退，所以先付總價 30% 訂金。</li>
+        <li>這支要向美國原廠叫貨，原廠售出不退，所以先付總價 30% 訂金。</li>
         <li>付訂金後 ${CANCEL_HOURS} 小時內可以取消，訂金全額退還。之後我們就向原廠下單，因個人因素取消，訂金不退。</li>
-        <li>原廠或海關延遲，你可以取消，訂金全額退還。</li>
-        <li>到貨後通知你，7 天內付清尾款，我們再出貨。</li>
+        <li>付訂金後超過 ${ORDER_WEEKS} 週還沒寄出，你可以取消，訂金全額退還。</li>
+        <li>原廠做好、寄出前用 Email 通知你，7 天內付清尾款，原廠就用 FedEx 直接寄到你家。</li>
       </ul></div>` : ''}
     <div class="sec" style="margin-top:32px"><div class="label">PAYMENT</div>
       <div class="radios" id="payRadios">${payRadios(charge, pay)}</div></div>
@@ -269,7 +273,7 @@ function viewOrder(id) {
       <form id="f" novalidate class="radios">
         <label class="field"><input name="name" autocomplete="name" placeholder="姓名" value="${esc(saved.name || '')}"></label>
         <label class="field"><input name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="手機號碼" value="${esc(saved.phone || '')}"></label>
-        <label class="field"><textarea name="addr" autocomplete="street-address" placeholder="收件地址">${esc(saved.addr || '')}</textarea></label>
+        <label class="field"><textarea name="addr" autocomplete="street-address" placeholder="收件地址（${m.stock ? '黑貓' : 'FedEx'}寄到這裡）">${esc(saved.addr || '')}</textarea></label>
         <label class="field"><input name="email" type="email" inputmode="email" autocomplete="email" placeholder="Email（寄送訂單確認和發票）" value="${esc(saved.email || '')}"></label>
       </form>
     </div>
@@ -279,11 +283,11 @@ function viewOrder(id) {
     </div>
     <div class="sec" style="margin-top:24px"><div class="label">NOTES</div>
       <ul class="notes">
-        <li>付款後向美國原廠叫貨，${esc(m.lead)}到貨。</li>
+        <li>${m.stock ? '台灣現貨，付款後 2 個工作天內用黑貓宅急便寄出。' : `付訂金後向美國原廠叫貨，約 ${ORDER_WEEKS} 週原廠用 FedEx 直接寄到你家。海關會請你用 EZ WAY 做實名認證，跟著簡訊按確認就好；關稅和運費已經含在價格裡。`}</li>
         <li>收到商品隔天起 7 天內，可以無條件退貨（消保法）。</li>
+        <li>建議開箱時錄影，運送中撞壞時我們可以馬上跟物流求償、換新給你。</li>
         <li>收到 ${SELLER.replaceDays} 天內有問題，直接換一支新的給你。</li>
-        <li>之後的維修一律寄回美國原廠，維修期間借你備用麥克風，不會沒有麥克風用。</li>
-        <li>5 年保固是指機器本身、不是人為造成的故障。</li>
+        <li>5 年保固：產品本身的問題，我們處理、寄回美國原廠修，運費我們付；摔、進水、受潮、自行拆修等人為造成的，運費和維修費由你付，修之前先報價。</li>
         ${m.cats.includes('真空管') ? `<li>真空管是消耗品，長時間連續開機會縮短壽命。真空管保固 90 天，超過 90 天的真空管老化或故障不保固、不退換，可以付費更換。</li>` : ''}
         <li>台灣潮濕，麥克風不用時請放進防潮箱（濕度 40–50%）。沒有防潮造成的受潮故障，不在保固範圍。</li>
       </ul></div>
@@ -429,10 +433,10 @@ async function viewDone(no, tries = 0) {
     action = `<button class="btn" id="again">重新整理</button>`;
   } else if (!dep) {
     head = ok + '<h1>付款完成</h1>';
-    body = `<p>我們會向美國原廠叫貨，${esc((m && m.lead) || '約 3–4 週')}到貨。<br>確認信和電子發票會寄到你的 Email。</p>`;
+    body = `<p>${m && m.stock ? '2 個工作天內用黑貓宅急便寄出，寄出時會 Email 通知你。' : `我們會向美國原廠叫貨，約 ${ORDER_WEEKS} 週用 FedEx 寄到你家。`}<br>確認信和電子發票會寄到你的 Email。</p>`;
   } else if (b.status === 'paid') {
     head = ok + '<h1>全部付清</h1>';
-    body = '<p>訂金和尾款都收到了，我們會盡快出貨。<br>確認信會寄到你的 Email。</p>';
+    body = '<p>訂金和尾款都收到了，原廠會用 FedEx 直接寄到你家。<br>海關會傳 EZ WAY 實名認證簡訊給你，請按確認。</p>';
   } else if (b.status === 'pending' && tries < 10) {
     head = '<h1>正在確認尾款</h1>';
     body = '<p>綠界還在處理，請稍候幾秒。</p>';
@@ -443,7 +447,7 @@ async function viewDone(no, tries = 0) {
   } else {
     // 訂金已付、尾款還沒付（或上次沒成功、轉帳期限過了）
     head = ok + '<h1>訂金付款完成</h1>';
-    body = `<p>我們會向美國原廠叫貨，${esc((m && m.lead) || '約 7–9 週')}到貨。<br>到貨後會通知你，7 天內付清尾款再出貨。</p>`;
+    body = `<p>我們會向美國原廠叫貨，約 ${ORDER_WEEKS} 週做好。<br>原廠寄出前會 Email 通知你，7 天內付清尾款，就用 FedEx 直接寄到你家。</p>`;
     const note = b.status === 'pending' ? '還沒收到尾款結果。如果剛才沒有完成付款，可以重新付；如果已經付了，請不要重付，稍後再打開這頁。'
       : b.status === 'awaiting_atm' ? '上次的轉帳期限已經過了，請重新選擇付款方式。'
       : b.failMsg ? `上次尾款沒有成功（${esc(b.failMsg)}），沒有扣款。` : '';
@@ -452,7 +456,7 @@ async function viewDone(no, tries = 0) {
       ${note ? `<p class="err">${note}</p>` : ''}
       <div class="radios">${payRadios(b.amount, 'card')}</div>
       <button class="btn" id="payBal">付尾款 ${nt(b.amount)}</button>
-      <p>可以現在付，也可以等到貨通知再回來這頁付。</p>
+      <p>可以現在付，也可以等寄出通知再回來這頁付。</p>
     </div>`;
   }
   if (balForm) action = action.replace('class="btn"', 'class="btn ghost"');
@@ -508,7 +512,7 @@ function viewContact() {
       <div class="contact-list">${[
         ['Email', esc(SELLER.email), 'mailto:' + SELLER.email],
         ['Instagram DM', '@vanguard_taiwanofficial', 'https://ig.me/m/vanguard_taiwanofficial'],
-        ...(SELLER.phone.startsWith('（待補') ? [] : [['Phone', esc(SELLER.phone), 'tel:' + SELLER.phone.replace(/[^\d+]/g, '')]]),
+        ...(!SELLER.phone ? [] : [['Phone', esc(SELLER.phone), 'tel:' + SELLER.phone.replace(/[^\d+]/g, '')]]),
       ].map(ext).join('')}</div></div>
     <div class="sec"><div class="label">VANGUARD TAIWAN</div><p class="note">Official distributor · Rabpit Audio</p>
       <div class="contact-list">${LINKS.taiwan.map(ext).join('')}</div></div>
@@ -518,8 +522,8 @@ function viewContact() {
       ${orders.map(x => go1('#/done/' + esc(x.no), esc(byId(x.model) ? byId(x.model).card : x.model), esc(x.no))).join('')}
     </div></div>` : ''}
     <div class="sec"><div class="label">INFO</div><div class="contact-list">
-      ${go1('#/terms', 'Terms of Purchase', 'Payment, deposit, delivery, returns')}
-      ${go1('#/privacy', 'Privacy Policy', 'What we collect and your rights')}
+      ${go1('#/terms', '購買須知', '付款、訂金、寄送、退貨、保固')}
+      ${go1('#/privacy', '隱私權政策', '收集哪些資料、你的權利')}
     </div></div>
   </div>`;
 }
@@ -534,7 +538,7 @@ const sellerRows = () => `<div class="rows">
   <div><span>統一編號</span><span>${todo(SELLER.taxId)}</span></div>
   <div><span>負責人</span><span>${todo(SELLER.rep)}</span></div>
   <div><span>地址</span><span>${todo(SELLER.addr)}</span></div>
-  <div><span>客服電話</span><span>${todo(SELLER.phone)}</span></div>
+  ${SELLER.phone ? `<div><span>客服電話</span><span>${esc(SELLER.phone)}</span></div>` : ''}
   <div><span>客服信箱</span><span>${todo(SELLER.email)}</span></div>
   <div><span>Instagram</span><span>@vanguard_taiwanofficial</span></div>
 </div>`;
@@ -546,26 +550,28 @@ function viewTerms() {
   <h2>1. 賣家是誰</h2>${sellerRows()}
 
   <h2>2. 價格</h2>
-  <ul><li>App 上的價格都含稅、含運，台灣本島、離島都免運。</li>
+  <ul><li>App 上的價格都含稅、含運，台灣本島、離島都免運。向原廠叫貨的型號，進口關稅和國際運費也都含在價格裡，不會另外收。</li>
   <li>價格以你下單付款當下顯示的為準。</li>
   <li>只寄送台灣地址。</li></ul>
 
-  <h2>3. 預購與交期</h2>
-  <ul><li>這些麥克風是美國原廠接單製作。收到你的款項（或訂金）後，我們才向原廠下單。</li>
-  <li>從付款到到貨的時間：${MODELS.map(x => `${esc(x.card)} ${esc(x.lead)}`).join('、')}。V14、V24 是原廠手工製作，最多 6 週才做好；V1、V1S + LOLLI 是原廠新品，確定出貨日後我們會通知你。</li>
-  <li>原廠或海關延遲時，我們會主動通知你，你可以選擇繼續等，或取消並全額退款。</li></ul>
+  <h2>3. 現貨、叫貨與寄送</h2>
+  <ul><li>現貨：${MODELS.filter(x => x.stock).map(x => esc(x.card)).join('、')}。付款後 2 個工作天內（不含週末、國定假日），用黑貓宅急便寄到你填的地址。寄出時會 Email 通知你。</li>
+  <li>向原廠叫貨：${MODELS.filter(x => !x.stock).map(x => esc(x.card)).join('、')}。收到訂金後我們向美國原廠下單，約 ${ORDER_WEEKS} 週做好，由原廠用 FedEx 直接寄到你家。</li>
+  <li>FedEx 從美國寄來時，海關會依規定請收件人用「EZ WAY 易利委」App 做實名認證，請跟著簡訊按確認，不然包裹會卡在海關。關稅和運費由我們負擔。</li>
+  <li>付訂金後超過 ${ORDER_WEEKS} 週還沒寄出，或原廠、海關延遲，我們會主動通知你；你可以選擇繼續等，或取消並全額退款。</li>
+  <li>商品寄出時都有保價。收到時請當著送貨員或開箱時錄影；外箱或商品有撞壞，請在收到後 24 小時內傳照片或影片給我們，我們跟物流求償，直接換新給你。</li></ul>
 
   <h2>4. 付款方式</h2>
   <ul><li>透過綠界科技付款：信用卡一次付清，或 ATM 轉帳。不提供分期。</li>
   <li>卡號是在綠界的頁面輸入，我們看不到、也不會保存你的卡號。</li>
   <li>ATM 單筆上限 NT$200,000，超過只能用信用卡。轉帳帳號 3 天內有效，每筆訂單一個帳號。</li></ul>
 
-  <h2>5. 訂金與尾款（NT$100,000 以上的型號）</h2>
+  <h2>5. 訂金與尾款（向原廠叫貨的型號）</h2>
   <ul><li>目前是 ${MODELS.filter(depositOf).map(x => `${esc(x.card)}（總價 ${nt(x.price)}，訂金 ${nt(depositOf(x))}）`).join('、')}。</li>
-  <li>這些型號是原廠接單手工製作，原廠售出不退，所以下單時先付總價 30% 訂金。</li>
+  <li>這些型號要向美國原廠叫貨，原廠售出不退，所以下單時先付總價 30% 訂金。</li>
   <li>付訂金後 ${CANCEL_HOURS} 小時內，你可以取消，訂金全額退還。超過 ${CANCEL_HOURS} 小時，我們就向原廠下單；之後因個人因素取消，訂金不退。</li>
-  <li>原廠或海關延遲（見第 3 條），你可以取消，訂金全額退還。</li>
-  <li>到貨後我們會用 Email 通知你，請在通知後 7 天內付清尾款，付清後出貨。尾款也可以提早付。</li>
+  <li>超過 ${ORDER_WEEKS} 週還沒寄出，或原廠、海關延遲（見第 3 條），你可以取消，訂金全額退還。</li>
+  <li>原廠做好、寄出前我們會用 Email 通知你，請在通知後 7 天內付清尾款，付清後原廠用 FedEx 寄出。尾款也可以提早付。</li>
   <li>通知後 7 天沒有付尾款，我們會再聯絡你；聯絡不到或你決定不買，視為取消，訂金不退。</li>
   <li>收到商品後的 7 天鑑賞期不受影響（見第 6 條）。</li></ul>
 
@@ -576,23 +582,23 @@ function viewTerms() {
   <li>我們收到退回的商品後 15 天內退款：信用卡退回原卡，ATM 轉帳退到你提供的帳戶。</li></ul>
 
   <h2>7. 保固、換新與維修</h2>
-  <ul><li>保固由美國 Vanguard Audio Labs 原廠提供：${todo(SELLER.warranty)}，從你收到商品那天算，限原購買人。5 年保固是指機器本身、不是人為造成的故障。</li>
-  <li>真空管是消耗品（V13、V14、V24），壽命會隨使用時間縮短，長時間連續開機會縮短得更快。真空管保固 90 天；超過 90 天的真空管老化或故障，不保固、不退換，可以付費更換。</li>
-  <li>台灣潮濕，麥克風不用時請放進防潮箱（濕度 40–50%）。沒有防潮造成的受潮故障（例如振膜受潮、雜音、發霉），不在保固範圍。</li>
-  <li>我們不在台灣維修，所有維修都寄回美國原廠。有任何問題請先聯絡我們，不用自己跟原廠聯絡。</li>
-  <li>收到商品 ${SELLER.replaceDays} 天內，不是人為造成的故障：我們直接換一支全新的給你，壞的那支由我們寄回原廠。需要向原廠重新叫貨的型號，等新品到貨期間先借你備用麥克風。</li>
-  <li>超過 ${SELLER.replaceDays} 天的保固內故障：寄回美國原廠免費維修，台灣和美國之間的來回運費由你付，寄出前我們會先報價給你。連同運送通常需要 4–8 週。</li>
-  <li>維修期間，我們寄一支備用麥克風給你用（不一定是同型號），不會讓你沒有麥克風可以用。備用麥克風的寄送運費由我們付；修好的麥克風送到後，請在 7 天內把備用麥克風寄還給我們。</li>
-  <li>人為損壞、摔落、進水、受潮、自行拆修，不在保固範圍；可以付費送原廠維修（原廠維修費加來回運費，先報價），維修期間一樣可以借備用麥克風。</li></ul>
+  <ul><li>保固期間：${esc(SELLER.warranty)}，從你收到商品那天算，限原購買人，請保留訂單編號。保固依美國 Vanguard Audio Labs 原廠的保固條件。</li>
+  <li>我們不在台灣維修，所有維修都寄回美國原廠。有任何問題請先 Email 聯絡我們，附上訂單編號、故障情形的照片或影片，不用自己跟原廠聯絡。</li>
+  <li>收到商品 ${SELLER.replaceDays} 天內，產品本身的故障：我們直接換一支全新的給你，運費我們付。需要向原廠重新叫貨的型號，新品到貨前先借你備用麥克風。</li>
+  <li>${SELLER.replaceDays} 天後、保固期內，產品本身的故障：寄回美國原廠免費維修，台灣和美國之間的來回運費我們付。連同運送通常需要 4–8 週，維修期間借你備用麥克風（不一定是同型號）；修好的送到後，請在 7 天內把備用麥克風寄還給我們。</li>
+  <li>是不是產品本身的故障，以美國原廠檢測的結果為準，原廠會附檢測說明。</li>
+  <li>人為造成的（摔落、撞擊、進水、受潮、接錯電源、自行拆修或改裝），不在保固範圍。可以付費送原廠維修：原廠維修費加上來回運費，修之前先報價給你，你同意才修；不修的話，只收寄回給你的運費。</li>
+  <li>真空管是消耗品（V13、V14、V24），長時間連續開機會縮短壽命。真空管保固 90 天；超過 90 天的老化或故障不保固，可以付費更換。</li>
+  <li>台灣潮濕，麥克風不用時請放進防潮箱（濕度 40–50%）。沒有防潮造成的受潮故障（例如振膜受潮、雜音、發霉），算人為造成。</li></ul>
 
   <h2>8. 發票</h2>
   <ul><li>由${esc(SELLER.name)}開立電子發票。每收到一筆款項開一張：一次付清開一張；先付訂金的，訂金一張、尾款一張。</li>
-  <li>預購時可以選：寄到 Email、存到手機條碼、公司報帳（打統一編號），或捐贈。</li>
+  <li>下單時可以選：寄到 Email、存到手機條碼、公司報帳（打統一編號），或捐贈。</li>
   <li>手機條碼、統一編號或捐贈碼有誤被退回時，會改成寄到你的 Email，不會漏開。</li>
   <li>退款時，我們會作廢或開立折讓單。</li></ul>
 
   <h2>9. 有爭議怎麼辦</h2>
-  <ul><li>請先聯絡我們，我們會在 3 個工作天內回覆。</li>
+  <ul><li>請先 Email 聯絡我們，我們會在 3 個工作天內回覆。</li>
   <li>也可以撥打消費者服務專線 1950，或向你所在縣市的消費者保護官申訴。</li>
   <li>本須知適用中華民國法律。</li></ul>
 
@@ -608,7 +614,7 @@ function viewPrivacy() {
   <h2>1. 誰收集你的資料</h2>${sellerRows()}
 
   <h2>2. 為什麼收集</h2>
-  <ul><li>處理你的預購訂單、收款、寄送、開發票、通知到貨、售後與保固。</li>
+  <ul><li>處理你的訂單、收款、寄送、開發票、出貨通知、售後與保固。</li>
   <li>法定目的代號：069 契約、類似契約或其他法律關係事務；090 消費者、客戶管理與服務；148 網路購物及其他電子商務服務。</li>
   <li>不會拿來寄廣告，也不會賣給任何人。</li></ul>
 
@@ -620,7 +626,7 @@ function viewPrivacy() {
 
   <h2>4. 會給誰（只給完成訂單需要的）</h2>
   <ul><li>綠界科技：處理付款。</li>
-  <li>物流公司（${todo(SELLER.courier)}）：寄送商品，只給姓名、電話、地址。</li>
+  <li>物流公司（${esc(SELLER.courier)}）：寄送商品，只給姓名、電話、地址。向原廠叫貨的型號，也會給美國原廠同樣的寄件資料，由原廠寄出。</li>
   <li>Email 寄送服務（Resend）：寄訂單確認信。</li>
   <li>綠界科技電子發票：開立發票（統一編號、手機條碼也只用在這裡）。</li>
   <li>Cloudflare：存放訂單資料的伺服器，可能位在台灣以外的地區。</li>
@@ -644,7 +650,7 @@ function viewPrivacy() {
   <p>你可以不提供，但我們就無法完成訂單、寄送和開發票。</p>
 
   <h2>8. 這支手機上存了什麼</h2>
-  <ul><li>為了下次不用重填，這個 App 會在你的手機存：姓名、電話、地址、Email、收藏的型號、預購編號。</li>
+  <ul><li>為了下次不用重填，這個 App 會在你的手機存：姓名、電話、地址、Email、收藏的型號、訂單編號。</li>
   <li>這些只存在你的手機，按下面的按鈕就能全部清掉。</li>
   <li>App 沒有廣告追蹤或分析工具。字型由 Google Fonts 載入，Google 會看到你的連線位址。</li></ul>
   <button class="btn ghost" id="wipe">清除這支手機上的資料</button>
@@ -658,7 +664,7 @@ function viewPrivacy() {
   <p>內容有修改時，會更新上方的版本日期，並在 App 公告。</p>
   `);
   document.getElementById('wipe').onclick = () => {
-    if (!confirm('要清除這支手機上的姓名、電話、地址、Email、收藏和預購編號嗎？\n（不會取消你的訂單）')) return;
+    if (!confirm('要清除這支手機上的姓名、電話、地址、Email、收藏和訂單編號嗎？\n（不會取消你的訂單）')) return;
     Object.keys(localStorage).filter(k => k.startsWith('vg_')).forEach(k => localStorage.removeItem(k));
     Object.keys(sessionStorage).filter(k => k.startsWith('vg_')).forEach(k => sessionStorage.removeItem(k));
     const b = document.getElementById('wipe'); b.textContent = '已清除'; b.disabled = true;
