@@ -7,7 +7,9 @@
      <script src="ecpay-paysheet.js"></script>
 
      EcpayPaysheet.start({ email, name, phone, sku, extra })   // 跟後台拿 Token → 從下面滑出付款面板（extra＝要多帶給後台的欄位）
-     EcpayPaysheet.resume()                              // 頁面一打開就叫：3D 驗證回來時，查結果、叫 onPaid／onFail
+     EcpayPaysheet.takeReturn()                          // 3D 驗證回來（網址帶 ecpg_no）：拿出訂單編號並清掉網址，沒有就回 null
+     EcpayPaysheet.takeLeft()                            // 去了銀行頁、沒有走完就回來：拿出那筆訂單編號
+     EcpayPaysheet.settle(no)                            // 直接問綠界「這筆付了沒」→ paid／none（確定沒扣款）／unknown
      EcpayPaysheet.renderReceipt(el, info)               // 在購買成功頁畫「付款明細」卡
      EcpayPaysheet.lastPaid(no)                          // 讀最後一筆付款的明細（訂單編號對得上才給）
 
@@ -26,6 +28,12 @@
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function money(n) { return "NT$ " + Number(n || 0).toLocaleString("en-US"); }
   function hap(p) { try { navigator.vibrate && navigator.vibrate(p); } catch (e) {} }
+  function post(path, data, ms) {   // 有時限的送出，不會一直轉圈
+    var ac = window.AbortController ? new AbortController() : null, tm = ac && setTimeout(function () { ac.abort(); }, ms);
+    return fetch(api(path), { method: "POST", headers: { "Content-Type": "text/plain;charset=UTF-8" }, body: JSON.stringify(data), signal: ac ? ac.signal : undefined })
+      .then(function (r) { return r.json(); }).then(function (j) { clearTimeout(tm); return j; }, function (e) { clearTimeout(tm); throw e; });
+  }
+  var zh = function (m) { return /[\u4e00-\u9fff]/.test(String(m || "")) ? String(m) : ""; };   // 綠界的英文訊息不直接給客人看
   function api(path) { return String(C().apiBase || "").replace(/\/+$/, "") + path; }
 
   /* ---------- 品牌顏色：config.brand 蓋掉 CSS 變數 ---------- */
@@ -69,6 +77,27 @@
     document.body.appendChild(el);
     requestAnimationFrame(function () { el.classList.add("in"); });
     setTimeout(function () { el.classList.remove("in"); setTimeout(function () { el.remove(); }, 400); }, 3600);
+  }
+
+  /* ---------- 這筆到底付了沒：後台會直接去問綠界 ----------
+     paid＝付了；none＝確定沒有扣款；unknown＝現在問不到（不能叫客人再付）。
+     「綠界沒有這筆」可能只是還在路上，所以隔 9 秒再問一次，兩次都沒有才算。 */
+  function settle(no, max) {
+    var tries = 0, miss = 0; max = max || 4;
+    return new Promise(function (ok) {
+      var again = function () { if (++tries >= max) ok({ state: "unknown", no: no }); else setTimeout(ask, 9000); };
+      var ask = function () {
+        var ac = window.AbortController ? new AbortController() : null, tm = ac && setTimeout(function () { ac.abort(); }, 12000);
+        fetch(api("/ecpg/query?check=1&no=" + encodeURIComponent(no)), { cache: "no-store", signal: ac ? ac.signal : undefined }).then(function (r) { return r.json(); }).then(function (r) {
+          clearTimeout(tm);
+          if (r && r.paid) return ok({ state: "paid", no: no, r: r });
+          if (r && (r.status === "failed" || r.state === "3d")) return ok({ state: "none", no: no, r: r });
+          if (r && (r.state === "unsent" || r.state === "wait") && ++miss >= 2) return ok({ state: "none", no: no, r: r });
+          again();
+        }).catch(function () { clearTimeout(tm); again(); });
+      };
+      ask();
+    });
   }
 
   /* ---------- 刷卡欄位更好填：iPhone 認得的卡片欄位、打滿自動跳下一格 ---------- */
@@ -215,15 +244,15 @@
     var en = isEn(o), demo = o.demo != null ? !!o.demo : !!C().demo;
     var old = document.getElementById("ecpg-sheet"); if (old) old.remove(); var om = document.querySelector(".ecpg-mask"); if (om) om.remove();
     var mask = document.createElement("div"); mask.className = "ecpg-mask";
-    var sh = document.createElement("div"); sh.className = "ecpg-sheet"; sh.id = "ecpg-sheet"; sh.setAttribute("role", "dialog"); sh.setAttribute("aria-modal", "true"); sh.setAttribute("aria-label", en ? "Payment" : "付款");
+    var sh = document.createElement("div"); sh.className = "ecpg-sheet ecpg-load"; sh.id = "ecpg-sheet"; sh.setAttribute("role", "dialog"); sh.setAttribute("aria-modal", "true"); sh.setAttribute("aria-label", en ? "Payment" : "付款");
     var amt = money(o.amount);
     sh.innerHTML = '<div class="ecpg-grab"></div><div class="ecpg-hd"><div><b>' + (en ? "Pay" : "付款") + '</b></div><button type="button" class="ecpg-x" aria-label="' + (en ? "Close" : "關閉") + '">✕</button></div>' +
       '<div class="ecpg-sum"><b class="ecpg-it"></b><div class="ecpg-kv"><span class="ecpg-st"></span><span>' + amt + '</span></div><div class="ecpg-kv tot"><span>' + (en ? "Total" : "應付金額") + "</span><strong>" + amt + "</strong></div></div>" +
       '<div class="ecpg-rows"></div>' +
       '<div class="ecpg-card" aria-hidden="true"><div class="ecpg-ct"><span class="ecpg-bank"></span><span class="ecpg-brand"></span></div><div class="ecpg-num"></div><div class="ecpg-cb"><div><small>' + (en ? "Card holder" : "持卡人") + '</small><b class="ecpg-nm"></b></div><div style="text-align:right"><small>' + (en ? "Expires" : "有效期限") + '</small><b class="ecpg-ex"></b></div></div></div>' +
       '<div class="ecpg-box"><div id="ECPayPayment"></div><div class="ecpg-wait">' + (en ? "Loading card form…" : "正在準備刷卡欄位…") + "</div></div>" +
-      '<button type="button" class="ecpg-pay" disabled>' + (en ? "Pay " : "付款 ") + amt + "</button>" +
-      '<div class="ecpg-safe">' + (en ? "Card details go straight to ECPay for encryption. We never store your card number." : "卡號直接交給綠界加密，我們不會存你的卡號。") + "</div>";
+      '<div class="ecpg-safe">' + (en ? "Card details go straight to ECPay for encryption. We never store your card number." : "卡號直接交給綠界加密，我們不會存你的卡號。") + "</div>" +
+      '<button type="button" class="ecpg-pay" disabled>' + (en ? "Pay " : "付款 ") + amt + "</button>";
     sh.querySelector(".ecpg-it").textContent = o.item || "";
     sh.querySelector(".ecpg-st").textContent = o.subLabel || (en ? "Subtotal" : "小計");
     document.body.appendChild(mask); document.body.appendChild(sh);
@@ -234,11 +263,12 @@
 
     var payBtn = sh.querySelector(".ecpg-pay"), wait = sh.querySelector(".ecpg-wait"), closed = false, paying = false;
     var failLoad = function () { wait.textContent = en ? "Card form failed to load. Close and try again." : "刷卡欄位載入失敗，請關掉再試一次。"; };
-    var ready = function () { wait.remove(); payBtn.disabled = false; ease(sh); dress(sh, en); };
+    var ready = function () { wait.remove(); sh.classList.remove("ecpg-load"); payBtn.disabled = false; ease(sh); dress(sh, en); };
     var close = function (cancel) {
-      if (closed) return; closed = true;
+      if (closed) return; if (cancel && paying) { banner(en ? "Your payment is being processed. Please wait." : "正在付款，請稍等一下。"); return; }
+      closed = true;
       mask.classList.remove("in"); sh.classList.remove("in"); setTimeout(function () { mask.remove(); sh.remove(); }, 400);
-      if (cancel && !paying && o.onCancel) { try { o.onCancel({ no: o.no }); } catch (e) {} }   // 正在付款時關掉：不算取消，結果回來照樣叫 onPaid
+      if (cancel && o.onCancel) { try { o.onCancel({ no: o.no }); } catch (e) {} }
     };
     sh.__psClose = close;
     mask.addEventListener("click", function () { close(true); });
@@ -261,13 +291,30 @@
       }).catch(failLoad);
     }
 
+    /* 綠界同一個訂單編號只能送一次。沒付成功要再試，一定要換新編號：收掉這個面板、跟後台拿新的、再打開。 */
+    var renew = function (m) {
+      paying = false; hap([30, 30, 30]); close(false); banner(m);
+      setTimeout(function () { start(Object.assign({}, o, { token: null })); }, 450);
+    };
+    /* 結果不清楚（斷線、綠界沒回應）：先問清楚有沒有扣款，再決定下一步 */
+    var check = function (m) {
+      paying = true; pmBusy(payBtn); banner(m || (en ? "Connection problem. Checking whether you were charged…" : "網路不穩，正在確認剛才有沒有扣款…"));
+      settle(o.no).then(function (x) {
+        if (x.state === "paid") { var info = { no: o.no, email: o.email || "", item: o.item || "", amount: Number(o.amount || 0), method: x.r.method || (en ? "Card" : "信用卡"), status: "paid", t: Date.now() }; paying = false; saveLast(info); pmDone(payBtn, function () { close(false); if (o.onPaid) o.onPaid(info); }); return; }
+        if (x.state === "none") { renew(en ? "You have not been charged. Please enter your card again." : "剛才沒有扣款，請再填一次卡號。"); return; }
+        paying = false; close(false);
+        banner(en ? "We can't confirm the payment yet. Please don't pay again." : "還不確定有沒有付款成功，先不要再付一次。");
+        if (o.onUnknown) o.onUnknown({ no: o.no });
+      });
+    };
+
     /* Apple Pay（ChoosePaymentList 有 7，而且網域在綠界通過驗證才會出現）：在綠界的畫面裡直接付完，不會給 PayToken，
        綠界改叫這個全頁函式回報結果。前端收到的結果沒有簽名，不直接相信：去問後台（後台以綠界伺服器通知為準）。 */
     window.getApplePayResultData = function (rd, errMsg) {
       if (closed) return;
       try { if (typeof rd === "string") rd = JSON.parse(rd); } catch (e) { rd = null; }
       if (errMsg || !rd || String(rd.RtnCode) !== "1") {
-        if (rd || errMsg) { paying = false; pmFail(payBtn); banner((rd && rd.RtnMsg) || (en ? "Apple Pay was not completed. You have not been charged." : "Apple Pay 沒有完成，還沒扣款。")); }
+        if (rd || errMsg) check(en ? "Checking your Apple Pay payment…" : "Apple Pay 沒有完成，正在確認有沒有扣款…");
         return;
       }
       paying = true; pmBusy(payBtn);
@@ -298,22 +345,26 @@
         setTimeout(function () { if (r0.ok) paid(); else fail(r0.message); }, 1200);
         return;
       }
+      paying = true;   // 從按下去就不能關：不然面板關了，付款還在背後跑
+      var slow = setTimeout(function () { slow = 0; paying = false; pmFail(payBtn); banner(en ? "Network problem. Please try again." : "網路不穩，請再試一次。"); }, 25000);
       window.ECPay.getPayToken(function (pt, err) {
-        if (err || !pt || !pt.PayToken) { pmFail(payBtn); banner(err && (err.message || err) || (en ? "Please check the card details." : "請確認卡號、有效期限和安全碼。")); return; }
-        paying = true;
-        fetch(api("/ecpg/pay"), { method: "POST", headers: { "Content-Type": "text/plain;charset=UTF-8" }, body: JSON.stringify({ no: o.no, payToken: pt.PayToken, email: o.email || "" }) })
-          .then(function (r) { return r.json(); })
+        if (!slow || closed) return;   // 等太久已經放棄、或面板已經關掉：不送出付款
+        clearTimeout(slow);
+        if (err || !pt || !pt.PayToken) { paying = false; pmFail(payBtn); banner(zh(err && (err.message || err)) || (en ? "Please check the card details." : "請確認卡號、有效期限和安全碼。")); return; }
+        post("/ecpg/pay", { no: o.no, payToken: pt.PayToken, email: o.email || "" }, 45000)
           .then(function (r) {
-            if (r && r.ok && r.threeD) {   // 要 3D 驗證：整頁跳去銀行頁，回來時 resume() 接手
+            if (r && r.ok && r.threeD) {   // 要 3D 驗證：整頁跳去銀行頁，回來時 takeReturn() 接手
               saveLast(info);
               try { localStorage.setItem(PAYING_KEY, JSON.stringify({ no: o.no, t: Date.now() })); } catch (e) {}
               pmGo(payBtn, function () { if (o.onThreeD) o.onThreeD(r.threeD); location.href = r.threeD; });
               return;
             }
             if (r && r.ok && r.paid) { paid(); return; }
-            fail(r && r.message || (en ? "Payment failed. Try another card." : "付款沒有成功，可以換一張卡再試。"));
+            if (r && r.renew) { renew(zh(r.message) || "付款沒有成功，沒有扣款。可以換一張卡再試。"); return; }
+            if (!r || r.ok || r.unknown) { check(r && zh(r.message)); return; }
+            fail(zh(r.message) || (en ? "Payment failed. Try another card." : "付款沒有成功，可以換一張卡再試。"));
           })
-          .catch(function () { fail(en ? "Network problem. Please try again." : "網路不穩，請再按一次付款。"); });
+          .catch(function () { check(); });
       });
     });
     return { close: function () { close(true); }, el: sh };
@@ -327,9 +378,21 @@
     var sh = document.getElementById("ecpg-sheet"), m = document.querySelector(".ecpg-mask");
     if (!sh && !m) return;
     if (sh) sh.remove(); if (m) m.remove();
-    var p = null; try { p = JSON.parse(localStorage.getItem(PAYING_KEY) || "null"); } catch (x) {}
-    try { window.dispatchEvent(new CustomEvent("ecpaypaysheet:back", { detail: { no: p && p.no || "" } })); } catch (x) {}
+    try { window.dispatchEvent(new CustomEvent("ecpaypaysheet:back", { detail: { no: takeLeft() || "" } })); } catch (x) {}
   });
+
+  function takeLeft() {
+    var p = null; try { p = JSON.parse(localStorage.getItem(PAYING_KEY) || "null"); localStorage.removeItem(PAYING_KEY); } catch (x) {}
+    return p && p.no && Date.now() - (p.t || 0) < 6 * 3600e3 ? p.no : null;
+  }
+  function takeReturn() {
+    var u = new URL(location.href), no = u.searchParams.get("ecpg_no"), failed = u.searchParams.get("ecpg_fail") === "1";
+    if (!no) return null;
+    u.searchParams.delete("ecpg_no"); u.searchParams.delete("ecpg_fail");
+    try { history.replaceState(history.state, "", u.pathname + (u.search || "") + u.hash); } catch (e) {}
+    try { localStorage.removeItem(PAYING_KEY); } catch (e) {}
+    return { no: no, failed: failed };
+  }
 
   /* ---------- 開始付款：跟後台拿 Token → 開面板 ---------- */
   function start(o) {
@@ -338,45 +401,15 @@
     if (o.demo != null ? o.demo : cf.demo) {
       return Promise.resolve(open(Object.assign({ no: "DEMO" + Date.now().toString(36).toUpperCase().slice(-8), token: "demo", server: "Stage", demo: true, demoSaved: cf.demoSaved }, base, o)));
     }
-    return fetch(api("/ecpg/token"), { method: "POST", headers: { "Content-Type": "text/plain;charset=UTF-8" }, body: JSON.stringify(Object.assign({}, o.extra || {}, { sku: o.sku || cf.sku, email: o.email || "", name: o.name || "", phone: o.phone || "", back: o.back || location.href.split("#")[0] })) })   // extra：App 自己要帶給後台的欄位（例如藝人推廣碼 ref）
-      .then(function (r) { return r.json(); })
+    return post("/ecpg/token", Object.assign({}, o.extra || {}, { sku: o.sku || cf.sku, email: o.email || "", name: o.name || "", phone: o.phone || "", back: o.back || location.href.split("#")[0] }), 30000)   // extra：App 自己要帶給後台的欄位（例如藝人推廣碼 ref）
       .then(function (r) {
-        if (!r || !r.ok || !r.ecpg) { banner(r && r.message || (en ? "Payment is not available right now." : "付款暫時開不起來，請稍後再試。")); return null; }
+        if (!r || !r.ok || !r.ecpg) {
+          if (r && o.onRefuse && o.onRefuse(r)) return null;   // App 自己處理（例如「你已經付過了」）
+          banner(zh(r && r.message) || (en ? "Payment is not available right now." : "付款暫時開不起來，請稍後再試。")); return null;
+        }
         return open(Object.assign({}, base, o, r.ecpg));   // 金額、品名一律以後台回來的為準
       })
       .catch(function () { banner(en ? "Network problem. Please try again." : "網路不穩，請再試一次。"); return null; });
-  }
-
-  /* ---------- 3D 驗證回來：查這筆有沒有付成功 ---------- */
-  function resume(opt) {
-    opt = opt || {}; var cf = C(), en = isEn(opt);
-    var u = new URL(location.href), no = u.searchParams.get("ecpg_no"), failed = u.searchParams.get("ecpg_fail") === "1";
-    if (!no) return Promise.resolve(null);
-    u.searchParams.delete("ecpg_no"); u.searchParams.delete("ecpg_fail");
-    try { history.replaceState(history.state, "", u.pathname + (u.search || "") + u.hash); } catch (e) {}
-    try { localStorage.removeItem(PAYING_KEY); } catch (e) {}
-    var onPaid = opt.onPaid || cf.onPaid, onFail = opt.onFail || cf.onFail;
-    var done = function (paid, r) {
-      var last = lastPaid(no) || {};
-      var info = { no: no, email: last.email || "", item: last.item || (r && r.item) || "", amount: (r && r.amount) || last.amount || 0, method: last.method || (r && r.method) || (en ? "Card" : "信用卡"), status: paid ? "paid" : "failed", t: Date.now() };
-      if (paid) { saveLast(info); if (onPaid) onPaid(info); }
-      else { banner(en ? "Payment was not completed. You have not been charged." : "付款沒有完成，還沒扣款。可以再按一次付款。"); if (onFail) onFail(info); }
-      return info;
-    };
-    if (cf.demo) return Promise.resolve(done(!failed, null));
-    var tries = 0;
-    return new Promise(function (ok) {
-      var ask = function () {
-        tries++;
-        fetch(api("/ecpg/query?no=" + encodeURIComponent(no)), { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (r) {
-          if (r && r.paid) return ok(done(true, r));
-          if (r && r.status === "failed") return ok(done(false, r));
-          if (failed && tries >= 3) return ok(done(false, r));   // 綠界送回來時就說失敗了：不用等滿
-          if (tries < 10) setTimeout(ask, 1500); else ok(done(false, r));   // 綠界的通知有時晚幾秒到，等最多約 15 秒
-        }).catch(function () { if (tries < 10) setTimeout(ask, 1500); else ok(done(false, null)); });
-      };
-      ask();
-    });
   }
 
   /* ---------- 購買成功頁的付款明細 ---------- */
@@ -400,5 +433,5 @@
     return box;
   }
 
-  window.EcpayPaysheet = { version: "1.0.0", start: start, open: open, resume: resume, renderReceipt: renderReceipt, lastPaid: lastPaid, banner: banner };
+  window.EcpayPaysheet = { version: "1.1.0", start: start, open: open, takeReturn: takeReturn, takeLeft: takeLeft, settle: settle, closeSheet: function () { var sh = document.getElementById("ecpg-sheet"); if (sh && sh.__psClose) sh.__psClose(true); }, renderReceipt: renderReceipt, lastPaid: lastPaid, banner: banner };
 })();

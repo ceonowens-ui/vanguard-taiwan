@@ -1,40 +1,39 @@
 /*
  * Vanguard 台灣購買 — 綠界金流後台（Cloudflare Worker）
  *
- *  POST /checkout          App 送出訂單 → 存訂單 → 自動轉到綠界付款頁（向原廠叫貨的型號先付 30% 訂金）
- *  POST /checkout-balance  訂金付清後付尾款
- *  POST /ecpg/…            信用卡：綠界站內付 2.0 付款面板（見下面 1c）；ATM 照舊走 /checkout
+ *  POST /checkout          ATM：存訂單 → 自動轉到綠界付款頁
+ *  POST /checkout-balance  訂金付清後付尾款（綠界付款頁）
+ *  POST /ecpg/…            信用卡、Apple Pay：綠界站內付 2.0 付款面板（見下面 1c）
  *  POST /ecpay/notify      綠界「伺服器」付款通知（ReturnURL）→ 驗簽後改成已付款
  *  POST /ecpay/atm-info    綠界「伺服器」ATM 取號通知（PaymentInfoURL）
  *  POST /ecpay/result      綠界把買家帶回來（信用卡，OrderResultURL）→ 驗簽 → 回 App 完成頁
  *  POST /ecpay/atm-back    綠界把買家帶回來（ATM 取號完成，ClientRedirectURL）→ 驗簽 → 回 App 完成頁
- *  GET  /order/:no         App 完成頁查訂單狀態（不回傳個資）
- *  GET  /admin?key=…       賣家看全部訂單
- *  POST /admin/invoice     賣家補開／作廢發票（要 ADMIN_KEY）
+ *  GET  /order/:no         App 完成頁查訂單狀態（不回傳個資）；加 ?check=1 會直接去問綠界這筆付了沒
+ *  GET  /stock             哪些現貨型號賣完了
+ *  GET  /admin             賣家後台（先輸入密碼）：訂單、發票、寄出、通知付尾款、退款、現貨數量
  *
  * 金額一律由這裡的 MODELS 決定，不信前端。
  * 環境變數：ECPAY_ENV(stage|prod) ECPAY_MERCHANT_ID ECPAY_HASH_KEY ECPAY_HASH_IV
  *          APP_ORIGINS(允許回跳的 App 網址，逗號分隔) ADMIN_KEY
- *          RESEND_API_KEY RESEND_FROM SELLER_EMAIL（選用：寄確認信）
+ *          RESEND_API_KEY RESEND_FROM SELLER_EMAIL（寄信；沒設就不寄，後台會標「信還沒寄」）
  *          INV_ENV(stage|prod) INV_MERCHANT_ID INV_HASH_KEY INV_HASH_IV（綠界電子發票，夏米爾企業社開立）
  * KV 綁定：ORDERS
  */
 
 const MODELS = {
-  // stock：台灣現貨（付全額、2 個工作天內黑貓寄出）；沒有 stock 的向美國原廠叫貨（先付 30% 訂金，約 2 週 FedEx 直送）
+  // stock：台灣現貨（付全額、2 個工作天內黑貓寄出）；deposit：向美國原廠叫貨，先付總價的幾成訂金，約 2 週 FedEx 直送
+  // V24 訂金 40%（CÉON 2026-12-24）：綠界刷卡單筆最多 NT$199,999，付 30% 的話尾款會超過
   V13: { name: 'Vanguard V13 GEN2', price: 42800, stock: true },
-  V24: { name: 'Vanguard V24', price: 308900 },
-  V14: { name: 'Vanguard V14', price: 173900 },
-  V1S: { name: 'Vanguard V1S + LOLLI GEN2', price: 69900, stock: true },
+  V24: { name: 'Vanguard V24', price: 308900, deposit: 0.4 },
+  V14: { name: 'Vanguard V14', price: 173900, deposit: 0.3 },
+  V1S: { name: 'Vanguard V1S + LOLLI GEN2', price: 69900, stock: true, unit: '組' },
   V1: { name: 'Vanguard V1 + LOLLI GEN2', price: 36900, stock: true },
 };
 const ATM_EXPIRE_DAYS = 3;
-// 綠界 ATM 單筆有上限：測試站 NT$173,900 可以、NT$308,900 不行，所以 20 萬以上只開放刷卡
-const ATM_MAX = 200000;
-// CÉON 2026-12-08：向原廠叫貨的型號（V14、V24）先付總價 30% 訂金，原廠寄出前付尾款（App 也有同樣規則）
-const DEPOSIT_RATE = 0.3;
+const ATM_MAX = 49999; // 綠界 ATM 單筆上限（正式環境）
+const BALANCE_DAYS = 7; // 通知後幾天內付尾款
 // 購買須知／隱私權政策的版本（App 送出時要帶同一個版本，代表買家同意的是這一版）
-const TERMS_VERSION = '2026-12-08';
+const TERMS_VERSION = '2026-12-24';
 
 /* ---------- 綠界 ---------- */
 function ecpayConfig(env) {
@@ -91,17 +90,43 @@ function cors(request, env) {
   return origins(env).includes(o) ? { 'Access-Control-Allow-Origin': o, Vary: 'Origin' } : {};
 }
 const json = (obj, status, request, env) => new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...cors(request, env) } });
-function page(title, msg, back) {
+function page(title, msg, back, label = '回到 App', more = '') {
   return html(`<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title></head>
 <body style="margin:0;background:#000;color:#fff;font-family:system-ui,'Noto Sans TC',sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;text-align:center;padding:24px">
-<div><p style="font-size:18px;line-height:1.7">${esc(msg)}</p>${back ? `<p style="margin-top:28px"><a href="${esc(back)}" style="color:#000;background:#fff;padding:14px 30px;border-radius:28px;text-decoration:none;font-size:16px">回到 App</a></p>` : ''}</div></body></html>`);
+<div><p style="font-size:18px;line-height:1.7">${esc(msg)}</p>${back ? `<p style="margin-top:28px"><a href="${esc(back)}" style="color:#000;background:#fff;padding:14px 30px;border-radius:28px;text-decoration:none;font-size:16px">${esc(label)}</a></p>` : ''}${more}</div></body></html>`);
 }
 function redirectPage(to) {
   return html(`<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="0;url=${esc(to)}"></head>
 <body style="background:#000"><script>location.replace(${JSON.stringify(to)})</script></body></html>`);
 }
+/* ---------- 訂單存取（KV） ---------- */
 const getOrder = async (env, no) => { const r = await env.ORDERS.get('order:' + no); return r ? JSON.parse(r) : null; };
-const putOrder = (env, o) => env.ORDERS.put('order:' + o.no, JSON.stringify(o));
+// 同一個 key 一秒只能寫一次，綠界通知和買家回來常常同時到：寫不進去就等一下再寫
+async function kvPut(env, key, value, opt) {
+  for (let i = 0; ; i++) {
+    try { return await env.ORDERS.put(key, value, opt); } catch (e) { if (i >= 3) throw e; await new Promise(r => setTimeout(r, 1100)); }
+  }
+}
+// 保存期限照隱私權政策：有付款的留到年度結束後 5 年，沒付款的 6 個月，到期自動刪除
+const keepUntil = (o, paid) => { const d = new Date(o.createdAt || Date.now()); return Math.floor((paid ? Date.UTC(d.getUTCFullYear() + 6, 0, 1) : d.getTime() + 180 * 864e5) / 1e3); };
+const putOrder = (env, o) => kvPut(env, 'order:' + o.no, JSON.stringify(o), { expiration: Math.max(keepUntil(o, o.status === 'paid'), Math.floor(Date.now() / 1e3) + 3600), metadata: { c: o.createdAt, k: o.kind || 'full', s: o.status } });
+const FIVE_YEARS = 5 * 366 * 86400;
+const ORDER_NO = /^VG\d{6}[A-Z0-9]{8}$/;
+const bg = (ctx, p) => { const q = Promise.resolve(p).catch(e => console.log('bg error', String((e && e.message) || e).slice(0, 120))); if (ctx && ctx.waitUntil) ctx.waitUntil(q); return q; };
+
+/* ---------- 現貨數量 ----------
+ * 後台填「手上可以賣幾支」。每付款一筆記一個 sold:<型號>:<訂單編號>，剩下＝填的數字－填完之後賣掉的。沒填就不限量。 */
+async function stockLeft(env, model, except) {
+  let s = null; try { s = JSON.parse((await env.ORDERS.get('stock:' + model)) || 'null'); } catch {}
+  if (!s) return null;
+  const l = await env.ORDERS.list({ prefix: `sold:${model}:` });
+  return s.n - l.keys.filter(k => k.metadata && k.metadata.at > s.at && !(except && k.name.endsWith(':' + except))).length;
+}
+async function handleStock(request, env) {
+  const ids = Object.keys(MODELS).filter(k => MODELS[k].stock);
+  const left = await Promise.all(ids.map(k => stockLeft(env, k)));
+  return json({ ok: true, soldOut: ids.filter((_, i) => left[i] !== null && left[i] <= 0) }, 200, request, env);
+}
 
 /* ---------- 共用：產生綠界付款頁 ---------- */
 async function ecpayForm(env, url, t) {
@@ -135,7 +160,7 @@ async function ecpayForm(env, url, t) {
 <p style="font-size:17px">正在前往綠界安全付款頁…</p><script>document.forms[0].submit()</script></body></html>`);
 }
 const cfgReady = env => { const c = ecpayConfig(env); return !!(c.merchantId && c.hashKey && c.hashIV); };
-const depositOf = m => (m.stock ? 0 : Math.round(m.price * DEPOSIT_RATE / 100) * 100);
+const depositOf = m => (m.deposit ? Math.round(m.price * m.deposit / 100) * 100 : 0);
 
 /* ---------- 綠界 B2C 電子發票（夏米爾企業社開立，做法同 CHANCE 正式後台 m61/m70） ----------
  * 每收到一筆錢就開一張：全額一張；訂金一張、尾款一張（預收款收到就要開發票）。
@@ -188,7 +213,7 @@ function invData(t, o, req) {
     RelateNumber: t.no, CustomerID: '', CustomerIdentifier: '', CustomerName: String(o.name || '').slice(0, 60), CustomerAddr: '', CustomerPhone: '', CustomerEmail: String(o.email || '').slice(0, 80),
     ClearanceMark: '', Print: '0', Donation: '0', LoveCode: '', CarrierType: '1', CarrierNum: '', TaxType: '1', SalesAmount: amt,
     InvoiceRemark: '訂單編號 ' + o.no, InvType: '07', vat: '1',
-    Items: [{ ItemSeq: 1, ItemName: (o.item + what).slice(0, 100), ItemCount: 1, ItemWord: '支', ItemPrice: amt, ItemAmount: amt, ItemRemark: '' }],
+    Items: [{ ItemSeq: 1, ItemName: (o.item + what).slice(0, 100), ItemCount: 1, ItemWord: (MODELS[o.model] && MODELS[o.model].unit) || '支', ItemPrice: amt, ItemAmount: amt, ItemRemark: '' }],
   };
   if (req.t === 'bar') { d.CarrierType = '3'; d.CarrierNum = req.v; }
   else if (req.t === 'ubn') { d.CustomerIdentifier = req.v; if (req.n) d.CustomerName = req.n; } // 統編＋綠界載具：電子檔寄 Email
@@ -210,7 +235,7 @@ async function invIssue(env, no, force) {
   const tried = !!(rec && rec.tries);
   const old = rec && rec.voided ? { prev: [...((rec && rec.prev) || []), { no: rec.no, voided: rec.voided }] } : {};
   rec = { ...(rec && !rec.voided ? rec : {}), ...old, tradeNo: no, order: o.no, amount: t.amount, kind: t.kind || 'full', req, mode: cfg.mode, busy: Date.now(), tries: ((rec && rec.tries) || 0) + 1 };
-  await env.ORDERS.put('inv:' + no, JSON.stringify(rec));
+  await kvPut(env, 'inv:' + no, JSON.stringify(rec), { expirationTtl: FIVE_YEARS });
   let r = null; let used = req;
   // 作廢後重開要用新的關聯號碼（綠界同一個號碼只能開一次）
   const relate = rec.prev && rec.prev.length ? no + 'R' + rec.prev.length : no;
@@ -228,7 +253,7 @@ async function invIssue(env, no, force) {
   delete rec.busy;
   if (String(r.RtnCode) === '1' && r.InvoiceNo) Object.assign(rec, { no: r.InvoiceNo, date: r.InvoiceDate || '', rnd: r.RandomNumber || '', used, at: new Date().toISOString(), err: null, voided: null });
   else Object.assign(rec, { err: String(r.RtnMsg || r.RtnCode).slice(0, 200), errAt: new Date().toISOString() });
-  await env.ORDERS.put('inv:' + no, JSON.stringify(rec));
+  await kvPut(env, 'inv:' + no, JSON.stringify(rec), { expirationTtl: FIVE_YEARS });
   console.log('invoice', no, rec.no ? 'issued ' + rec.no : 'error ' + rec.err);
   return rec.no ? { ok: true, rec } : { ok: false, error: rec.err, rec };
 }
@@ -239,7 +264,7 @@ async function invVoid(env, no, reason) {
   const r = await invCall(cfg, 'Invalid', { InvoiceNo: rec.no, InvoiceDate: String(rec.date || '').slice(0, 10), Reason: String(reason || '退款').slice(0, 20) });
   if (String(r.RtnCode) !== '1') return { ok: false, error: String(r.RtnMsg || r.RtnCode).slice(0, 200) };
   rec.voided = new Date().toISOString();
-  await env.ORDERS.put('inv:' + no, JSON.stringify(rec));
+  await kvPut(env, 'inv:' + no, JSON.stringify(rec), { expirationTtl: FIVE_YEARS });
   return { ok: true, rec };
 }
 function invKick(env, ctx, no) { // 付款成功後在背景開發票；失敗不影響付款，後台可補開
@@ -255,62 +280,87 @@ function atmExpired(atm) {
 }
 
 /* ---------- 1. App 送出訂單（向原廠叫貨的先付訂金） ---------- */
-async function handleCheckout(request, env, url) {
-  const f = Object.fromEntries(new URLSearchParams(await request.text()));
-  const back = safeBack(env, f.back || '');
-  const m = MODELS[f.model];
-  const pay = f.pay === 'atm' ? 'atm' : 'card';
-  const name = String(f.name || '').trim().slice(0, 40);
-  const phone = String(f.phone || '').replace(/[\s-]/g, '');
-  const addr = String(f.addr || '').trim().slice(0, 120);
-  const email = String(f.email || '').trim().toLowerCase().slice(0, 120);
-  if (!m) return page('找不到型號', '找不到這個型號，請回 App 重新選擇。', back + '#/list');
-  if (!name || !/^09\d{8}$/.test(phone) || addr.length < 6 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    return page('資料不完整', '收件資料不完整，請回 App 重新填寫。', back + '#/order/' + f.model);
-  }
-  if (f.agree !== TERMS_VERSION) return page('請先同意購買須知', '請回 App 勾選同意「購買須知」與「隱私權政策」後再付款。', back + '#/order/' + f.model);
+// 同一個人（Email＋手機）買同一個型號：用來擋重複付款
+const buyerKey = async (email, phone, model) => 'rb:' + (await sha256Hex(`${email}|${phone}|${model}`)).slice(0, 40);
+async function recentOrders(env, key) {
+  let list = []; try { list = JSON.parse((await env.ORDERS.get(key)) || '[]'); } catch {}
+  return (await Promise.all(list.slice(0, 5).map(n => getOrder(env, n)))).filter(o => o && !o.cancel && Date.now() - Date.parse(o.createdAt) < 2 * 864e5);
+}
+// 檢查資料、擋重複付款、建訂單。/checkout（ATM）和 /ecpg/token（信用卡）共用。
+async function createOrder(env, f, pay, ctx) {
+  const m = Object.hasOwn(MODELS, f.model) ? MODELS[f.model] : null;
+  const name = String(f.name || '').trim().slice(0, 40), phone = String(f.phone || '').replace(/[\s-]/g, '');
+  const addr = String(f.addr || '').trim().slice(0, 120), email = String(f.email || '').trim().toLowerCase().slice(0, 120);
+  const no1 = (status, title, message, x) => ({ err: { status, title, message, ...x } });
+  if (!m) return no1(404, '找不到型號', '找不到這個型號，請回 App 重新選擇。', { to: '#/list' });
+  if (!name || !/^09\d{8}$/.test(phone) || addr.length < 6 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return no1(400, '資料不完整', '收件資料不完整，請回 App 重新填寫。' + NOT_CHARGED);
+  if (f.agree !== TERMS_VERSION) return no1(400, '請先同意購買須知', '請先勾選同意「購買須知」與「隱私權政策」。如果已經勾了，請重新整理 App 再試一次。' + NOT_CHARGED);
   const invReq = invClean(f);
-  if (invReq.err) return page('發票資料不對', invReq.err + '。請回 App 修改，還沒付款、不會扣款。', back + '#/order/' + f.model);
-  const deposit = depositOf(m);
-  const charge = deposit || m.price;
-  if (pay === 'atm' && charge > ATM_MAX) return page('請改用信用卡', '這筆金額超過 ATM 轉帳上限，請改用信用卡一次付清。', back + '#/order/' + f.model);
-  if (!cfgReady(env)) return page('金流尚未設定', '金流尚未設定好，請稍後再試，或直接聯絡我們。', back);
-
-  const cfg = ecpayConfig(env);
-  const no = newTradeNo();
-  const o = {
-    no, kind: deposit ? 'deposit' : 'full', model: f.model, item: m.name, total: m.price, amount: charge, pay,
-    name, phone, addr, email, status: 'pending', createdAt: new Date().toISOString(),
-    env: cfg.prod ? 'prod' : 'stage', back, agreed: { version: TERMS_VERSION, at: new Date().toISOString() }, invReq,
+  if (invReq.err) return no1(400, '發票資料不對', invReq.err + '。' + NOT_CHARGED);
+  const deposit = depositOf(m), charge = deposit || m.price;
+  if (pay === 'atm' && charge > ATM_MAX) return no1(400, '請改用信用卡', '這筆金額超過 ATM 轉帳上限，請改用信用卡。' + NOT_CHARGED);
+  if (!cfgReady(env)) return no1(503, '金流尚未設定', '付款還沒開通，請稍後再試。' + NOT_CHARGED);
+  if (m.stock) { const left = await stockLeft(env, f.model); if (left !== null && left <= 0) return no1(409, '現貨賣完了', '這個型號的現貨賣完了。' + NOT_CHARGED, { soldOut: true }); }
+  const bk = await buyerKey(email, phone, f.model);
+  const recent = await recentOrders(env, bk);
+  if (f.again !== '1') {
+    // 上一筆可能其實付成功了、只是通知還沒到：先問綠界
+    const last = recent.find(o => o.status === 'pending'); if (last) { const c = await checkTrade(env, last, ctx, 6e3); if (c.t) recent.splice(recent.indexOf(last), 1, c.t); }
+    const paid = recent.find(o => o.status === 'paid');
+    if (paid) return no1(409, '你已經付過款了', `你剛買過 ${m.name}（訂單 ${paid.no}），已經付款成功。要再買一${m.unit || '支'}嗎？`, { dup: 'paid', no: paid.no });
+    const atm = recent.find(o => o.status === 'awaiting_atm' && !atmExpired(o.atm));
+    if (atm) return no1(409, '你已經有轉帳帳號', `你已經有一筆 ${m.name} 的轉帳帳號（訂單 ${atm.no}）。用那個帳號轉帳就好，不用再付一次。`, { dup: 'atm', no: atm.no });
+  }
+  const now = new Date().toISOString();
+  const t = {
+    no: newTradeNo(), kind: deposit ? 'deposit' : 'full', model: f.model, item: m.name, total: m.price, amount: charge, pay,
+    name, phone, addr, email, status: 'pending', createdAt: now, env: ecpayConfig(env).prod ? 'prod' : 'stage',
+    back: safeBack(env, f.back || ''), agreed: { version: TERMS_VERSION, at: now }, invReq, bk,
   };
-  if (deposit) o.balance = { amount: m.price - deposit, status: 'unpaid' };
-  await putOrder(env, o);
-  const idx = JSON.parse((await env.ORDERS.get('index')) || '[]'); idx.unshift(no); await env.ORDERS.put('index', JSON.stringify(idx.slice(0, 2000)));
-  return ecpayForm(env, url, {
-    no, amount: charge, pay, model: f.model, clientBack: back + '#/order/' + f.model,
-    itemName: deposit ? `${m.name} 訂金 x1` : `${m.name} x1`,
-  });
+  if (f.again === '1') t.again = true;
+  if (deposit) t.balance = { amount: m.price - deposit, status: 'unpaid' };
+  await putOrder(env, t);
+  await kvPut(env, bk, JSON.stringify([t.no, ...recent.map(o => o.no)].slice(0, 5)), { expirationTtl: 3 * 86400 });
+  return { t, itemName: `${m.name}${deposit ? ' 訂金' : ''} x1` };
+}
+async function handleCheckout(request, env, url, ctx) {
+  const f = Object.fromEntries(new URLSearchParams(await request.text()));
+  const back = safeBack(env, f.back || ''), pay = f.pay === 'atm' ? 'atm' : 'card';
+  const { t, itemName, err } = await createOrder(env, f, pay, ctx);
+  if (err) {
+    const to = back + (err.no ? '#/done/' + err.no : err.to || '#/order/' + encodeURIComponent(f.model));
+    if (!err.dup) return page(err.title, err.message, to);
+    const again = `<form method="post" action="/checkout" style="margin-top:18px">${Object.entries({ ...f, again: '1' }).map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`).join('')}<button style="background:none;color:#fff;border:1px solid #777;padding:14px 30px;border-radius:28px;font-size:16px">我要再買一筆</button></form>`;
+    return page(err.title, err.message, to, '看那筆訂單', again);
+  }
+  return ecpayForm(env, url, { no: t.no, amount: t.amount, pay, model: t.model, clientBack: back + '#/order/' + t.model, itemName });
 }
 
 /* ---------- 1b. 付尾款（訂金付清後，同一筆訂單） ---------- */
-async function handleBalance(request, env, url) {
-  const f = Object.fromEntries(new URLSearchParams(await request.text()));
-  const o = /^VG\d{6}[A-Z0-9]{8}$/.test(f.no || '') ? await getOrder(env, f.no) : null;
-  const back = o ? o.back : safeBack(env, f.back || '');
-  if (!o || o.kind !== 'deposit') return page('找不到訂單', '找不到這筆訂單，請回 App 確認。', back);
-  const done = back + '#/done/' + o.no;
-  if (o.status !== 'paid') return page('訂金還沒付', '訂金付款完成後才能付尾款。', done);
-  if (o.balance.status === 'paid') return page('尾款已付清', '這筆訂單已經全部付清了。', done);
-  if (o.balance.status === 'awaiting_atm' && !atmExpired(o.balance.atm)) return page('已經有轉帳帳號', '你已經取得尾款的轉帳帳號，請用那個帳號轉帳，避免重複付款。', done);
-  const pay = f.pay === 'atm' ? 'atm' : 'card';
-  if (pay === 'atm' && o.balance.amount > ATM_MAX) return page('請改用信用卡', '尾款金額超過 ATM 轉帳上限，請改用信用卡一次付清。', done);
-  if (!cfgReady(env)) return page('金流尚未設定', '金流尚未設定好，請稍後再試，或直接聯絡我們。', done);
-  const cfg = ecpayConfig(env);
-  const child = { no: newTradeNo(), kind: 'balance', parent: o.no, model: o.model, item: o.item, amount: o.balance.amount, pay, status: 'pending', createdAt: new Date().toISOString(), env: cfg.prod ? 'prod' : 'stage', back };
-  await putOrder(env, child);
-  o.balance = { ...o.balance, status: 'pending', no: child.no, pay, atm: null };
+// 開尾款：檢查、建尾款交易。上一次的尾款還沒結果時先問綠界，付過就不再收。
+async function createBalance(env, no, pay, ctx) {
+  let o = ORDER_NO.test(no || '') ? await getOrder(env, no) : null;
+  const bad = (status, title, message) => ({ o, err: { status, title, message } });
+  if (!o || o.kind !== 'deposit') { o = null; return bad(404, '找不到訂單', '找不到這筆訂單，請回 App 確認。' + NOT_CHARGED); }
+  if (o.cancel) return bad(409, '訂單已取消', '這筆訂單已經取消，不用付尾款。');
+  if (o.status !== 'paid') return bad(409, '訂金還沒付', '訂金付款完成後才能付尾款。');
+  if (o.balance.status === 'pending' && o.balance.no) { const c = await getOrder(env, o.balance.no); if (c) { await checkTrade(env, c, ctx, 6e3); o = await getOrder(env, no); } }
+  if (o.balance.status === 'paid') return bad(409, '尾款已付清', '這筆訂單已經全部付清了。');
+  if (o.balance.status === 'awaiting_atm' && !atmExpired(o.balance.atm)) return bad(409, '已經有轉帳帳號', '你已經取得尾款的轉帳帳號，請用那個帳號轉帳，避免重複付款。');
+  if (pay === 'atm' && o.balance.amount > ATM_MAX) return bad(400, '請改用信用卡', '尾款金額超過 ATM 轉帳上限，請改用信用卡。');
+  if (!cfgReady(env)) return bad(503, '金流尚未設定', '付款還沒開通，請稍後再試。' + NOT_CHARGED);
+  const t = { no: newTradeNo(), kind: 'balance', parent: o.no, model: o.model, item: o.item, amount: o.balance.amount, pay, status: 'pending', createdAt: new Date().toISOString(), env: ecpayConfig(env).prod ? 'prod' : 'stage', back: o.back, email: o.email };
+  await putOrder(env, t);
+  o.balance = { ...o.balance, status: 'pending', no: t.no, pay, atm: null };
   await putOrder(env, o);
-  return ecpayForm(env, url, { no: child.no, amount: child.amount, pay, model: o.model, clientBack: done, itemName: `${o.item} 尾款 x1` });
+  return { o, t, itemName: `${o.item} 尾款 x1` };
+}
+async function handleBalance(request, env, url, ctx) {
+  const f = Object.fromEntries(new URLSearchParams(await request.text())), pay = f.pay === 'atm' ? 'atm' : 'card';
+  const { o, t, itemName, err } = await createBalance(env, f.no, pay, ctx);
+  const back = o ? o.back + '#/done/' + o.no : safeBack(env, f.back || '');
+  if (err) return page(err.title, err.message, back);
+  return ecpayForm(env, url, { no: t.no, amount: t.amount, pay, model: t.model, clientBack: back, itemName });
 }
 
 /* ---------- 1c. 信用卡：綠界站內付 2.0 付款面板（CÉON 2026-12-07：信用卡一律用這套，ATM 照舊走上面的綠界付款頁）
@@ -322,17 +372,18 @@ async function handleBalance(request, env, url) {
  * 付款結果一律轉成跟上面一樣的格式交給 applyResult()：同一套開發票、寄信、訂金／尾款邏輯。
  * 金鑰和環境：跟綠界付款頁共用 ECPAY_MERCHANT_ID／ECPAY_HASH_KEY／ECPAY_HASH_IV／ECPAY_ENV，不另外設。 */
 const ECPG_BASE = { stage: 'https://ecpg-stage.ecpay.com.tw', prod: 'https://ecpg.ecpay.com.tw' };
+const QUERY_URL = { stage: 'https://ecpayment-stage.ecpay.com.tw/1.0.0/Cashier/QueryTrade', prod: 'https://ecpayment.ecpay.com.tw/1.0.0/Cashier/QueryTrade' };
 function ecpgConfig(env) { // 站內付 2.0 跟綠界付款頁是同一個商店、同一組金鑰（CÉON 12/07 打電話問過綠界），不另外分一組
   const c = ecpayConfig(env);
   if (!c.merchantId || !c.hashKey || !c.hashIV) return null;
   const mode = c.prod ? 'prod' : 'stage';
   return { mode, server: c.prod ? 'Prod' : 'Stage', base: ECPG_BASE[mode], merchantId: String(c.merchantId), hashKey: String(c.hashKey), hashIV: String(c.hashIV) };
 }
-async function ecpgCall(cfg, path, data, timeoutMs = 20e3) {
+async function ecpgCall(cfg, path, data, timeoutMs = 20e3) { // path 可以是完整網址（查詢訂單在另一個網域）
   const ac = new AbortController(); const tm = setTimeout(() => ac.abort(), timeoutMs);
   try {
     const body = { MerchantID: cfg.merchantId, RqHeader: { Timestamp: Math.floor(Date.now() / 1e3) }, Data: await invEncrypt(cfg, { MerchantID: cfg.merchantId, ...data }) };
-    const r = await fetch(cfg.base + '/Merchant/' + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: ac.signal });
+    const r = await fetch(/^https:/.test(path) ? path : cfg.base + '/Merchant/' + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: ac.signal });
     const j = await r.json();
     if (String(j.TransCode) !== '1') return { RtnCode: -1, RtnMsg: 'trans ' + (j.TransMsg || j.TransCode || r.status) };
     return j.Data ? await invDecrypt(cfg, j.Data) : { RtnCode: -1, RtnMsg: 'no data' };
@@ -342,6 +393,9 @@ async function ecpgCall(cfg, path, data, timeoutMs = 20e3) {
 }
 async function sha256Hex(s) { const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)); return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join(''); }
 const NOT_CHARGED = '還沒扣款。';
+// 綠界／銀行的原因 → 客人看得懂的中文。綠界有給中文就用它的，英文訊息不直接給客人看
+const FAIL_ZH = { 10100248: '銀行拒絕這筆交易，請聯絡發卡銀行', 10100251: '卡片過期了', 10100252: '卡片額度不夠' };
+const failZh = (code, msg) => FAIL_ZH[code] || (/[\u4e00-\u9fff]/.test(String(msg || '')) ? String(msg).replace(/[。.]+$/, '').slice(0, 60) : '銀行沒有通過這筆付款');
 // 站內付的結果 → 跟綠界付款頁一樣的格式，交給 applyResult()
 async function applyEcpg(env, d, src, ctx) {
   const oi = (d && d.OrderInfo) || {}; const no = String(oi.MerchantTradeNo || '');
@@ -349,84 +403,84 @@ async function applyEcpg(env, d, src, ctx) {
   if (String(d.RtnCode) !== '1') { // 付款沒成功：還在等的那筆記成失敗（使用者可以重新付款）
     const t = await getOrder(env, no);
     if (!t || t.status !== 'pending') return t;
-    return applyResult(env, { MerchantTradeNo: no, RtnCode: String(d.RtnCode || '0'), RtnMsg: d.RtnMsg || '付款沒有成功' }, ctx);
+    return applyResult(env, { MerchantTradeNo: no, RtnCode: String(d.RtnCode || '0'), RtnMsg: d.RtnMsg || '' }, ctx);
   }
-  const apple = /apple/i.test(String(oi.PaymentType || ''));
-  const t = await applyResult(env, { MerchantTradeNo: no, RtnCode: '1', TradeAmt: String(oi.TradeAmt || ''), TradeNo: String(oi.TradeNo || ''), PaymentType: apple ? 'ApplePay' : 'Credit_CreditCard' }, ctx);
-  const c4 = d.CardInfo && d.CardInfo.Card4No;
-  if (t && ((c4 && !t.card4) || (apple && !t.applePay))) { if (c4) t.card4 = String(c4).slice(-4); if (apple) t.applePay = true; t.via = src; await putOrder(env, t); }
-  return t;
+  const type = String(oi.PaymentType || ''), apple = /apple/i.test(type);
+  return applyResult(env, {
+    MerchantTradeNo: no, RtnCode: '1', TradeAmt: String(oi.TradeAmt || ''), TradeNo: String(oi.TradeNo || ''), PaymentType: apple ? 'ApplePay' : /atm/i.test(type) ? type : 'Credit_CreditCard',
+    card4: String((d.CardInfo && d.CardInfo.Card4No) || '').slice(-4), apple, via: src,
+  }, ctx);
 }
-async function handleEcpgToken(request, env, url) {
+/* 直接問綠界「這筆付了沒」。通知晚到、網路斷掉、客人在銀行頁關掉 App，都靠這個得到確定的答案。
+ * state：paid 付了／failed 沒過／3d 停在銀行驗證頁／unsent 綠界沒有這筆（根本沒送出）／wait 還沒付／unknown 問不到
+ * 問太多次綠界會擋 30 分鐘，所以同一筆至少隔 8 秒、一小時最多 15 次。 */
+async function checkTrade(env, t, ctx, timeoutMs = 10e3) {
+  if (!t) return { state: 'unknown', t };
+  if (t.status === 'paid' || t.status === 'failed') return { state: t.status, t };
+  const cfg = ecpgConfig(env); if (!cfg || cfg.mode !== t.env) return { state: 'unknown', t };
+  const ck = 'chk:' + t.no; let c = null; try { c = JSON.parse((await env.ORDERS.get(ck)) || 'null'); } catch {}
+  if (c && (Date.now() - c.at < 8e3 || c.n >= 15)) return { state: c.state || 'unknown', t };
+  const r = await ecpgCall(cfg, QUERY_URL[cfg.mode], { MerchantTradeNo: t.no }, timeoutMs);
+  const oi = r.OrderInfo || {}, ts = String(oi.TradeStatus ?? '');
+  let state = 'unknown';
+  if (String(r.RtnCode) === '10000185') state = 'unsent';
+  else if (String(r.RtnCode) === '1' && oi.MerchantTradeNo === t.no) {
+    if (ts === '1') { t = (await applyEcpg(env, r, 'query', ctx)) || t; state = t.status === 'paid' ? 'paid' : 'unknown'; }
+    else if (ts === '0' || ts === '' || ts === '10300066') state = ts === '10300066' ? 'unknown' : 'wait';
+    else if (ts === '10100284') state = '3d';
+    else { t = (await applyResult(env, { MerchantTradeNo: t.no, RtnCode: ts, RtnMsg: '' }, ctx)) || t; state = t.status === 'pending' ? 'wait' : t.status; }
+  }
+  console.log('check', t.no, r.RtnCode, ts, state);
+  try { await env.ORDERS.put(ck, JSON.stringify({ at: Date.now(), n: ((c && c.n) || 0) + 1, state }), { expirationTtl: 3600 }); } catch {}
+  return { state, t };
+}
+async function handleEcpgToken(request, env, url, ctx) {
   let f; try { f = JSON.parse(await request.text()); } catch { return json({ ok: false, message: '資料格式不對。' + NOT_CHARGED }, 400, request, env); }
   const cfg = ecpgConfig(env); if (!cfg) return json({ ok: false, message: '信用卡付款還沒開通，請稍後再試。' + NOT_CHARGED }, 503, request, env);
-  let t, itemName, email, name = '', phone = '';
-  if (f.kind === 'balance') { // 付尾款
-    const o = /^VG\d{6}[A-Z0-9]{8}$/.test(f.parent || '') ? await getOrder(env, f.parent) : null;
-    if (!o || o.kind !== 'deposit') return json({ ok: false, message: '找不到這筆訂單。' + NOT_CHARGED }, 404, request, env);
-    if (o.status !== 'paid') return json({ ok: false, message: '訂金付款完成後才能付尾款。' }, 409, request, env);
-    if (o.balance.status === 'paid') return json({ ok: false, message: '這筆訂單已經全部付清了。' }, 409, request, env);
-    if (o.balance.status === 'awaiting_atm' && !atmExpired(o.balance.atm)) return json({ ok: false, message: '你已經取得尾款的轉帳帳號，請用那個帳號轉帳，避免重複付款。' }, 409, request, env);
-    t = { no: newTradeNo(), kind: 'balance', parent: o.no, model: o.model, item: o.item, amount: o.balance.amount, pay: 'card', status: 'pending', createdAt: new Date().toISOString(), env: cfg.mode, back: o.back, email: o.email };
-    await putOrder(env, t);
-    o.balance = { ...o.balance, status: 'pending', no: t.no, pay: 'card', atm: null };
-    await putOrder(env, o);
-    itemName = `${o.item} 尾款 x1`; email = o.email; name = o.name; phone = o.phone;
-  } else { // 新訂單（和 /checkout 同一套檢查）
-    const m = MODELS[f.model];
-    name = String(f.name || '').trim().slice(0, 40);
-    phone = String(f.phone || '').replace(/[\s-]/g, '');
-    const addr = String(f.addr || '').trim().slice(0, 120);
-    email = String(f.email || '').trim().toLowerCase().slice(0, 120);
-    if (!m) return json({ ok: false, message: '找不到這個型號。' + NOT_CHARGED }, 404, request, env);
-    if (!name || !/^09\d{8}$/.test(phone) || addr.length < 6 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ ok: false, message: '收件資料不完整。' + NOT_CHARGED }, 400, request, env);
-    if (f.agree !== TERMS_VERSION) return json({ ok: false, message: '請先勾選同意購買須知和隱私權政策。' }, 400, request, env);
-    const invReq = invClean(f);
-    if (invReq.err) return json({ ok: false, message: invReq.err + '。' + NOT_CHARGED }, 400, request, env);
-    const deposit = depositOf(m);
-    t = {
-      no: newTradeNo(), kind: deposit ? 'deposit' : 'full', model: f.model, item: m.name, total: m.price, amount: deposit || m.price, pay: 'card',
-      name, phone, addr, email, status: 'pending', createdAt: new Date().toISOString(),
-      env: cfg.mode, back: safeBack(env, f.back || ''), agreed: { version: TERMS_VERSION, at: new Date().toISOString() }, invReq,
-    };
-    if (deposit) t.balance = { amount: m.price - deposit, status: 'unpaid' };
-    await putOrder(env, t);
-    const idx = JSON.parse((await env.ORDERS.get('index')) || '[]'); idx.unshift(t.no); await env.ORDERS.put('index', JSON.stringify(idx.slice(0, 2000)));
-    itemName = deposit ? `${m.name} 訂金 x1` : `${m.name} x1`;
-  }
+  const bal = f.kind === 'balance';
+  const { o, t, itemName, err } = bal ? await createBalance(env, f.parent, 'card', ctx) : await createOrder(env, f, 'card', ctx);
+  if (err) return json({ ok: false, message: err.message, title: err.title, dup: err.dup, no: err.no, soldOut: err.soldOut }, err.status, request, env);
+  const { email, name, phone } = bal ? o : t;
   const r = await ecpgCall(cfg, 'GetTokenbyTrade', {
-    RememberCard: 1, PaymentUIType: 2, ChoosePaymentList: '1,7', // 1＝信用卡一次付清（不開分期）、7＝Apple Pay（要先在綠界廠商後台做 Apple Pay 網域驗證才會出現）
+    // 不記住卡片：我們沒有登入，用 Email 認人的話，別人打你的 Email 就會看到你的卡
+    RememberCard: 0, PaymentUIType: 2, ChoosePaymentList: '1,7', // 1＝信用卡一次付清（不開分期）、7＝Apple Pay（要先在綠界廠商後台做 Apple Pay 網域驗證才會出現）
     OrderInfo: { MerchantTradeDate: twTime(), MerchantTradeNo: t.no, TotalAmount: t.amount, ReturnURL: url.origin + '/ecpg-notify', TradeDesc: 'Vanguard Taiwan Order', ItemName: itemName.slice(0, 190) },
     CardInfo: { OrderResultURL: url.origin + '/ecpg-result', Redeem: '0' },
     ConsumerInfo: {
-      MerchantMemberID: 'm' + (await sha256Hex('vgm|' + email)).slice(0, 40), // 同一個 Email 下次會看到「上次用的卡」（卡存在綠界，不在我們這）
-      Email: email, ...(phone ? { Phone: phone } : {}),
+      MerchantMemberID: 'o' + t.no, Email: email, ...(phone ? { Phone: phone } : {}),
       Name: String(name || '').replace(/[^\p{L}\p{N} ,.()\/-]/gu, '').slice(0, 40), CountryCode: '158',
     },
   });
   console.log('ecpg-token', t.no, r.RtnCode, r.RtnMsg || '');
   if (String(r.RtnCode) !== '1' || !r.Token) {
-    t.status = 'failed'; t.failMsg = '付款面板開不起來'; await putOrder(env, t);
-    if (t.kind === 'balance') { const o = await getOrder(env, t.parent); if (o && o.balance.no === t.no) { o.balance.status = 'unpaid'; await putOrder(env, o); } }
-    return json({ ok: false, message: '付款面板開不起來（' + String(r.RtnMsg || r.RtnCode).slice(0, 40) + '），請稍後再試。' + NOT_CHARGED }, 502, request, env);
+    await applyResult(env, { MerchantTradeNo: t.no, RtnCode: '0', RtnMsg: '付款面板開不起來' }, ctx);
+    return json({ ok: false, message: '付款面板開不起來，請稍後再試。' + NOT_CHARGED }, 502, request, env);
   }
   return json({ ok: true, ecpg: { token: r.Token, server: cfg.server, no: t.no, amount: t.amount, item: itemName.replace(/ x1$/, '') } }, 200, request, env);
 }
 async function handleEcpgPay(request, env, ctx) {
   let b; try { b = JSON.parse(await request.text()); } catch { return json({ ok: false, message: '資料格式不對。' + NOT_CHARGED }, 400, request, env); }
   const no = String(b.no || '').slice(0, 20), payToken = String(b.payToken || '').slice(0, 200), email = String(b.email || '').trim().toLowerCase();
-  const t = /^VG\d{6}[A-Z0-9]{8}$/.test(no) ? await getOrder(env, no) : null;
+  const t = ORDER_NO.test(no) ? await getOrder(env, no) : null;
   // 新訂單要對得上 Email；尾款可能在別支手機付（App 不一定記得 Email），訂單編號對就可以
   if (!t || (t.kind !== 'balance' && t.email !== email)) return json({ ok: false, message: '找不到這筆付款，請重新按付款。' + NOT_CHARGED }, 404, request, env);
   if (t.status === 'paid') return json({ ok: true, paid: true }, 200, request, env);
-  if (t.status !== 'pending') return json({ ok: false, message: '這筆付款已經結束，請重新按付款。' + NOT_CHARGED }, 409, request, env);
+  if (t.status !== 'pending') return json({ ok: false, renew: true, message: '這筆付款已經結束，請重新填一次卡號。' + NOT_CHARGED }, 409, request, env);
   const cfg = ecpgConfig(env); if (!cfg) return json({ ok: false, message: '信用卡付款還沒開通。' + NOT_CHARGED }, 503, request, env);
   const r = await ecpgCall(cfg, 'CreatePayment', { PayToken: payToken, MerchantTradeNo: no }, 30e3);
   console.log('ecpg-pay', no, r.RtnCode, r.RtnMsg || '', r.ThreeDInfo && r.ThreeDInfo.ThreeDURL ? '3d' : '');
-  if (String(r.RtnCode) !== '1') return json({ ok: false, message: String(r.RtnMsg || '付款沒有成功').slice(0, 80) + '。可以換一張卡再試，' + NOT_CHARGED }, 402, request, env);
+  // 綠界沒回應：不知道有沒有扣款，不能說「沒扣款」。App 會接著來問 /ecpg/query
+  if (Number(r.RtnCode) === -1) return json({ ok: false, unknown: true, message: '還在跟銀行確認這筆付款，先不要再付一次。' }, 504, request, env);
+  if (String(r.RtnCode) !== '1') {
+    // 綠界同一個編號只能付一次：這筆記成失敗，App 會換一個新編號讓客人再試（renew）。編號重複代表上一次其實送到了，要先問結果
+    if (/repeated|重複/i.test(String(r.RtnMsg || ''))) return json({ ok: false, unknown: true, message: '還在跟銀行確認這筆付款，先不要再付一次。' }, 409, request, env);
+    const t1 = await applyResult(env, { MerchantTradeNo: no, RtnCode: String(r.RtnCode), RtnMsg: r.RtnMsg || '' }, ctx);
+    return json({ ok: false, renew: true, message: `${(t1 && t1.failMsg) || '付款沒有成功'}，沒有扣款。可以換一張卡再試。` }, 402, request, env);
+  }
   if (r.ThreeDInfo && r.ThreeDInfo.ThreeDURL) return json({ ok: true, threeD: String(r.ThreeDInfo.ThreeDURL) }, 200, request, env);
   const t2 = await applyEcpg(env, r, 'pay', ctx);
-  return json({ ok: true, paid: !!(t2 && t2.status === 'paid') }, 200, request, env);
+  if (t2 && t2.status === 'paid') return json({ ok: true, paid: true }, 200, request, env);
+  return json({ ok: false, unknown: true, message: '還在跟銀行確認這筆付款，先不要再付一次。' }, 200, request, env);
 }
 async function handleEcpgNotify(request, env, ctx) {
   let j = null; try { j = JSON.parse(await request.text()); } catch { return new Response('0|Bad', { status: 400 }); }
@@ -452,11 +506,12 @@ async function handleEcpgResult(request, env, ctx) {
   if (no && !ok) u.searchParams.set('ecpg_fail', '1');
   return redirectPage(u.toString());
 }
-async function handleEcpgQuery(request, env, url) {
+async function handleEcpgQuery(request, env, url, ctx) {
   const no = String(url.searchParams.get('no') || '').slice(0, 20);
-  const t = /^VG\d{6}[A-Z0-9]{8}$/.test(no) ? await getOrder(env, no) : null;
+  let t = ORDER_NO.test(no) ? await getOrder(env, no) : null, state;
   if (!t) return json({ ok: false, paid: false, status: 'unknown' }, 404, request, env);
-  return json({ ok: true, paid: t.status === 'paid', status: t.status, amount: t.amount, item: t.item, parent: t.parent || null, method: (t.applePay ? 'Apple Pay' : '信用卡') + (t.card4 ? ' •••• ' + t.card4 : '') }, 200, request, env);
+  if (url.searchParams.get('check') === '1') ({ t, state } = await checkTrade(env, t, ctx));
+  return json({ ok: true, paid: t.status === 'paid', status: t.status, state, failMsg: t.failMsg || null, amount: t.amount, item: t.item, parent: t.parent || null, method: (t.applePay ? 'Apple Pay' : '信用卡') + (t.card4 ? ' •••• ' + t.card4 : '') }, 200, request, env);
 }
 
 /* ---------- 2. 更新訂單（伺服器通知與買家帶回都走這裡，重送不會重複處理） ---------- */
@@ -464,40 +519,60 @@ async function applyResult(env, p, ctx) {
   const t = await getOrder(env, p.MerchantTradeNo || '');
   if (!t) return null;
   const amt = parseInt(p.TradeAmt || p.TotalAmount || '0', 10) || 0;
-  if (amt && amt !== t.amount) { t.flag = `金額不符：綠界 ${amt}，訂單 ${t.amount}`; await putOrder(env, t); return t; }
-  t.ecpayTradeNo = p.TradeNo || t.ecpayTradeNo || null;
+  if (amt && amt !== t.amount) { const flag = `金額不符：綠界 ${amt}，訂單 ${t.amount}`; if (t.flag !== flag) { t.flag = flag; await putOrder(env, t); } return t; }
   const code = String(p.RtnCode);
+  if (code === '10300066') return t; // 綠界：付款結果待確認，還不能算成功或失敗
   let changed = null;
   if (code === '1') {
-    if (t.status !== 'paid') { t.status = 'paid'; t.paidAt = new Date().toISOString(); t.paymentType = p.PaymentType || null; changed = 'paid'; }
+    if (t.status !== 'paid') { t.status = 'paid'; t.paidAt = new Date().toISOString(); t.paymentType = p.PaymentType || null; delete t.failMsg; changed = 'paid'; }
   } else if (code === '2' && p.BankCode) { // ATM 取號成功
     if (t.status === 'pending') { t.status = 'awaiting_atm'; t.atm = { bankCode: p.BankCode, account: p.vAccount, expire: p.ExpireDate }; changed = 'atm'; }
   } else if (t.status === 'pending') {
-    t.status = 'failed'; t.failMsg = String(p.RtnMsg || '').slice(0, 80); changed = 'failed';
+    t.status = 'failed'; t.failMsg = failZh(code, p.RtnMsg); t.failCode = code; changed = 'failed';
   }
   if (!changed) return t;
+  t.ecpayTradeNo = p.TradeNo || t.ecpayTradeNo || null;
+  if (p.card4) t.card4 = p.card4;
+  if (p.apple) t.applePay = true;
+  if (p.via) t.via = p.via;
+  if (changed === 'paid' && t.kind !== 'balance') await markPaid(env, t);
   await putOrder(env, t);
   if (changed === 'paid') invKick(env, ctx, t.no); // 每收到一筆錢就開一張發票
   if (t.kind === 'balance') {
     const o = await getOrder(env, t.parent);
     // 買家可能開了兩次尾款付款頁：舊的那頁付成功也要算；尾款已付清又收到一筆 → 標記要退款
-    if (o && changed === 'paid' && o.balance.status === 'paid' && o.balance.no !== t.no) {
-      o.flag = `尾款重複付款（${t.no}），請退款`; await putOrder(env, o);
+    if (o && changed === 'paid' && ((o.balance.status === 'paid' && o.balance.no !== t.no) || o.cancel)) {
+      o.flag = o.cancel ? `已取消的訂單又收到尾款（${t.no}），請退款` : `尾款重複付款（${t.no}），請退款`; await putOrder(env, o);
+      bg(ctx, notifySeller(env, o, '【要退款】', o.flag, 'dup-' + t.no));
     } else if (o && o.balance.status !== 'paid' && (o.balance.no === t.no || changed === 'paid')) {
       if (o.balance.no !== t.no) { o.balance.no = t.no; o.balance.pay = t.pay; o.balance.atm = t.atm || null; }
       o.balance.status = t.status === 'failed' ? 'unpaid' : t.status;
       if (t.atm) o.balance.atm = t.atm;
       if (t.paidAt) o.balance.paidAt = t.paidAt;
-      if (t.failMsg) o.balance.failMsg = t.failMsg;
+      if (t.failMsg) o.balance.failMsg = t.failMsg; else delete o.balance.failMsg;
       await putOrder(env, o);
-      if (changed === 'paid') await notifyPaid(env, o, 'balance');
-      if (changed === 'atm') await notifyAtm(env, o, t);
+      if (changed === 'paid') bg(ctx, notifyPaid(env, o, 'balance'));
+      if (changed === 'atm') bg(ctx, notifyAtm(env, o, t));
     }
   } else {
-    if (changed === 'paid') await notifyPaid(env, t, t.kind);
-    if (changed === 'atm') await notifyAtm(env, t, t);
+    if (changed === 'paid') bg(ctx, notifyPaid(env, t, t.kind));
+    if (changed === 'atm') bg(ctx, notifyAtm(env, t, t));
   }
   return t;
+}
+// 付款成功時：扣現貨、看是不是重複付款或賣超過。只在訂單上標記，錢一定照收、發票照開，由賣家決定退哪一筆
+async function markPaid(env, t) {
+  const flags = [];
+  try {
+    if (t.cancel) flags.push('已取消的訂單又收到付款，請退款');
+    if (t.bk && !t.again) { const x = (await recentOrders(env, t.bk)).find(o => o.no !== t.no && o.status === 'paid'); if (x) flags.push(`可能重複付款：同一個人 2 天內也付了 ${x.no}，請確認要不要退一筆`); }
+    if (MODELS[t.model] && MODELS[t.model].stock) {
+      const left = await stockLeft(env, t.model, t.no);
+      if (left !== null && left <= 0) flags.push('現貨不夠：付款時已經賣完了，請聯絡客人');
+      await kvPut(env, `sold:${t.model}:${t.no}`, '1', { metadata: { at: t.paidAt }, expirationTtl: FIVE_YEARS });
+    }
+  } catch (e) { console.log('markPaid error', t.no, String((e && e.message) || e).slice(0, 80)); }
+  if (flags.length) t.flag = flags.join('；');
 }
 async function handleServerNotify(request, env, ctx) {
   const { params, ok } = await readSigned(request, env);
@@ -514,109 +589,224 @@ async function handleBuyerBack(request, env, ctx) {
 }
 
 /* ---------- 3. 查訂單（給 App 完成頁，不含個資） ---------- */
-async function handleOrderStatus(request, env, no) {
-  let o = /^VG\d{6}[A-Z0-9]{8}$/.test(no) ? await getOrder(env, no) : null;
+async function handleOrderStatus(request, env, no, url, ctx) {
+  let o = ORDER_NO.test(no) ? await getOrder(env, no) : null, state;
   if (o && o.kind === 'balance') o = await getOrder(env, o.parent);
   if (!o) return json({ ok: false }, 404, request, env);
-  const b = o.balance ? { amount: o.balance.amount, status: o.balance.status, pay: o.balance.pay || null, atm: o.balance.atm || null, failMsg: o.balance.failMsg || null } : null;
+  if (url.searchParams.get('check') === '1') { // 完成頁等不到通知時：直接問綠界
+    if (o.status === 'pending' || o.status === 'awaiting_atm') { const c = await checkTrade(env, o, ctx); o = c.t; state = c.state; }
+    else if (o.balance && (o.balance.status === 'pending' || o.balance.status === 'awaiting_atm') && o.balance.no) {
+      const c = await checkTrade(env, await getOrder(env, o.balance.no), ctx); state = c.state; o = await getOrder(env, o.no);
+    }
+  }
+  const b = o.balance ? { amount: o.balance.amount, status: o.balance.status, pay: o.balance.pay || null, atm: o.balance.atm || null, failMsg: o.balance.failMsg || null, due: o.balance.due || null } : null;
   const invOf = async (no, what) => { const r = no ? await invGet(env, no) : null; return r && r.no && !r.voided ? { what, no: r.no, mail: (r.used || r.req || {}).t === 'mail' || (r.used || r.req || {}).t === 'ubn' } : null; };
   const invoices = (await Promise.all([invOf(o.no, o.kind === 'deposit' ? '訂金' : ''), invOf(o.balance && o.balance.status === 'paid' ? o.balance.no : null, '尾款')])).filter(Boolean);
-  return json({ ok: true, invoices, no: o.no, kind: o.kind || 'full', model: o.model, item: o.item, total: o.total || o.amount, amount: o.amount, pay: o.pay, applePay: !!o.applePay, status: o.status, atm: o.atm || null, failMsg: o.failMsg || null, balance: b, test: o.env !== 'prod' }, 200, request, env);
+  return json({ ok: true, invoices, no: o.no, kind: o.kind || 'full', model: o.model, item: o.item, total: o.total || o.amount, amount: o.amount, pay: o.pay, applePay: !!o.applePay, status: o.status, state, atm: o.atm || null, failMsg: o.failMsg || null, balance: b, ship: o.ship || null, cancel: o.cancel ? o.cancel.kind : null, test: o.env !== 'prod' }, 200, request, env);
 }
 
-/* ---------- 4. 賣家後台 ---------- */
+/* ---------- 4. 賣家後台 ----------
+ * 先輸入密碼（ADMIN_KEY），通過後記在這個瀏覽器 7 天；密碼不會出現在網址。同一個網路 15 分鐘錯 8 次就先擋住。 */
+const LOGIN_DAYS = 7;
+async function hmacHex(key, msg) {
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return [...new Uint8Array(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(msg)))].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+const same = (a, b) => { if (a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; };
+async function isAdmin(request, env) {
+  if (!env.ADMIN_KEY) return false;
+  const [exp, sig] = ((request.headers.get('Cookie') || '').match(/(?:^|;\s*)vgadm=(\d+)\.([0-9a-f]{64})/) || []).slice(1);
+  return !!exp && +exp > Date.now() && same(sig, await hmacHex(env.ADMIN_KEY, 'vgadm|' + exp));
+}
+const ADMIN_CSS = `<style>body{font-family:system-ui,'Noto Sans TC',sans-serif;margin:0 auto;padding:16px;max-width:760px;font-size:16px;line-height:1.6;color:#111;background:#f4f4f5}h2{font-size:22px;margin:8px 0 16px}
+.c{background:#fff;border:1px solid #ddd;border-radius:14px;padding:16px;margin:0 0 14px}.c h3{font-size:18px;margin:0 0 4px}.g{color:#666}.ok{color:#0a7a2f}.bad{color:#b00020}.wait{color:#8a5500}
+.flag{background:#fff1f1;border:1px solid #e5a3a3;border-radius:10px;padding:10px 12px;margin:10px 0}.b{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}form{display:inline-flex;flex-wrap:wrap;gap:8px;margin:0}
+button,input,select{font:inherit;padding:9px 14px;border-radius:10px;border:1px solid #bbb;background:#fff;color:#111}button{cursor:pointer}button.p{background:#111;color:#fff;border-color:#111}input{min-width:0;width:150px}a{color:#0645ad;word-break:break-all}
+.st{display:grid;grid-template-columns:1fr auto;gap:8px 12px;align-items:center}</style>`;
+const adminPage = (body, status = 200) => html(`<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="referrer" content="same-origin"><title>Vanguard 訂單</title>${ADMIN_CSS}</head><body>${body}</body></html>`, status);
+const loginPage = (msg, status = 401) => adminPage(`<h2>Vanguard 賣家後台</h2><div class="c">${msg ? `<p class="bad">${esc(msg)}</p>` : ''}<form method="post" action="/admin/login"><input type="password" name="key" autocomplete="current-password" placeholder="後台密碼" style="width:220px"><button class="p">進入</button></form></div>`, status);
+async function handleAdminLogin(request, env, url) {
+  if (!env.ADMIN_KEY) return loginPage('後台密碼還沒設定。', 503);
+  const ck = 'adm:' + (await sha256Hex(request.headers.get('CF-Connecting-IP') || 'local')).slice(0, 24);
+  const n = +(await env.ORDERS.get(ck)) || 0;
+  if (n >= 8) return loginPage('錯太多次了，請 15 分鐘後再試。', 429);
+  const key = String(new URLSearchParams(await request.text()).get('key') || '');
+  if (!same(await sha256Hex(key), await sha256Hex(env.ADMIN_KEY))) {
+    await kvPut(env, ck, String(n + 1), { expirationTtl: 900 });
+    return loginPage('密碼不對。');
+  }
+  const exp = Date.now() + LOGIN_DAYS * 864e5;
+  return new Response(null, { status: 303, headers: { Location: '/admin', 'Set-Cookie': `vgadm=${exp}.${await hmacHex(env.ADMIN_KEY, 'vgadm|' + exp)}; Path=/admin; Max-Age=${LOGIN_DAYS * 86400}; HttpOnly; SameSite=Strict${url.protocol === 'https:' ? '; Secure' : ''}` } });
+}
+// 直接列出 order: 開頭的全部訂單，不另外維護清單（兩個人同時下單時清單會漏掉一筆）
+async function allOrders(env, showAll) {
+  const names = []; let cursor;
+  do { const l = await env.ORDERS.list({ prefix: 'order:', cursor }); names.push(...l.keys); cursor = l.list_complete ? null : l.cursor; } while (cursor);
+  const pick = names.filter(k => !k.metadata || (k.metadata.k !== 'balance' && (showAll || k.metadata.s === 'paid' || k.metadata.s === 'awaiting_atm')))
+    .sort((a, b) => String((b.metadata && b.metadata.c) || '').localeCompare(String((a.metadata && a.metadata.c) || ''))).slice(0, 150);
+  return (await Promise.all(pick.map(k => getOrder(env, k.name.slice(6))))).filter(o => o && o.kind !== 'balance' && (showAll || o.status === 'paid' || o.status === 'awaiting_atm'))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+const MAIL_NAME = { paid: '付款確認信', balance: '尾款確認信', atm: '轉帳資訊信', due: '付尾款通知', ship: '寄出通知', cancel: '取消／退款通知' };
 async function handleAdmin(request, env, url) {
-  if (!env.ADMIN_KEY || url.searchParams.get('key') !== env.ADMIN_KEY) return page('需要密碼', '請用正確的後台網址開啟。');
-  const idx = JSON.parse((await env.ORDERS.get('index')) || '[]').slice(0, 300);
-  const list = (await Promise.all(idx.map(n => getOrder(env, n)))).filter(Boolean);
+  if (!await isAdmin(request, env)) return loginPage('');
+  const showAll = url.searchParams.get('all') === '1';
+  const list = await allOrders(env, showAll);
   const label = { pending: '未付款', awaiting_atm: '等 ATM 轉帳', paid: '已付款', failed: '付款失敗', unpaid: '未付' };
-  const invs = {};
-  await Promise.all(list.flatMap(o => [o.no, o.balance && o.balance.no].filter(Boolean)).map(async n => { invs[n] = await invGet(env, n); }));
-  const k = esc(url.searchParams.get('key'));
-  const invCell = (no, paid, what) => {
-    if (!no || !paid) return '';
-    const r = invs[no];
-    const btn = (act, txt, ask) => `<form method="post" action="/admin/invoice" onsubmit="return confirm('${ask}')" style="display:inline"><input type="hidden" name="key" value="${k}"><input type="hidden" name="no" value="${esc(no)}"><input type="hidden" name="act" value="${act}"><button>${txt}</button></form>`;
-    if (r && r.no && !r.voided) return `${what}發票 <b>${esc(r.no)}</b>${r.mode === 'prod' ? '' : '<small>（測試）</small>'} ${btn('void', '作廢', `確定作廢 ${esc(r.no)}？（退款時才作廢）`)}<br>`;
-    return `${what}發票：<b style="color:#b00">${r && r.voided ? '已作廢' : r && r.err ? '開立失敗 ' + esc(r.err) : '還沒開'}</b> ${btn('issue', r && r.voided ? '重開' : '補開', `要開 ${what || ''}發票嗎？`)}<br>`;
+  const cls = { paid: 'ok', failed: 'bad', awaiting_atm: 'wait' };
+  const tm = iso => (iso ? twTime(new Date(iso)).slice(0, 16) : '');
+  const act = (no, a, txt, ask, fields = '', p) => `<form method="post" action="/admin/do"${ask ? ` onsubmit="return confirm('${ask}')"` : ''}><input type="hidden" name="no" value="${esc(no)}"><input type="hidden" name="act" value="${a}">${fields}<button${p ? ' class="p"' : ''}>${txt}</button></form>`;
+  const card = async o => {
+    const full = o.status === 'paid' && (!o.balance || o.balance.status === 'paid'), stock = !!(MODELS[o.model] && MODELS[o.model].stock);
+    const invLine = async (no, what) => {
+      const r = await invGet(env, no);
+      if (r && r.no && !r.voided) return `<div>${what}發票 <b>${esc(r.no)}</b>${r.mode === 'prod' ? '' : '（測試）'} ${act(no, 'void', '作廢', `確定作廢 ${esc(r.no)}？退款時才作廢`)}</div>`;
+      return `<div>${what}發票 <b class="bad">${r && r.voided ? '已作廢' : r && r.err ? '開立失敗：' + esc(r.err) : '還沒開'}</b> ${act(no, 'issue', r && r.voided ? '重開' : '補開', `要開${what}發票嗎？`)}</div>`;
+    };
+    const mails = (await Promise.all(Object.keys(MAIL_NAME).map(async k => { let r = null; try { r = JSON.parse((await env.ORDERS.get(`mail:${o.no}:${k}`)) || 'null'); } catch {} return r && { k, ...r }; }))).filter(Boolean);
+    const inv = (o.status === 'paid' ? await invLine(o.no, o.kind === 'deposit' ? '訂金' : '') : '') + (o.balance && o.balance.status === 'paid' ? await invLine(o.balance.no, '尾款') : '');
+    const btns = [];
+    if (o.status === 'paid' && !o.cancel) {
+      if (o.balance && o.balance.status !== 'paid') btns.push(act(o.no, 'due', o.balance.due ? '再通知一次付尾款' : '原廠做好了，通知付尾款', `會寄 Email 請客人 ${BALANCE_DAYS} 天內付尾款，確定？`, '', !o.balance.due));
+      if (full) btns.push(act(o.no, 'ship', o.ship ? '改單號，再寄一次通知' : '已寄出，通知客人', '會寄 Email 給客人，單號確認過了嗎？', `<input name="track" required placeholder="${stock ? '黑貓' : 'FedEx'}單號" value="${esc((o.ship && o.ship.no) || '')}">`, !o.ship));
+      btns.push(act(o.no, 'cancel', '取消並退款', '這裡只記錄和寄信，退刷要到綠界後台做。綠界已經退好了嗎？'));
+    } else if (o.status !== 'paid' && !o.cancel) btns.push(act(o.no, 'check', '問綠界付了沒', ''));
+    if (o.flag) btns.push(act(o.no, 'unflag', '這件事處理好了', ''));
+    return `<div class="c" id="${esc(o.no)}"><h3>${esc(o.item)}</h3><div class="g">${tm(o.createdAt)}・${esc(o.no)}${o.env === 'prod' ? '' : '・測試'}</div>
+      ${o.flag ? `<div class="flag bad">${esc(o.flag)}</div>` : ''}
+      <div>${o.kind === 'deposit' ? `總價 ${nt(o.total)}<br>訂金` : '全額'} ${nt(o.amount)}・${o.pay === 'atm' ? 'ATM' : o.applePay ? 'Apple Pay' : '信用卡'} <b class="${cls[o.status] || 'g'}">${label[o.status] || esc(o.status)}</b>${o.status === 'failed' && o.failMsg ? `（${esc(o.failMsg)}）` : ''}${o.balance ? `<br>尾款 ${nt(o.balance.amount)} <b class="${cls[o.balance.status] || 'g'}">${label[o.balance.status] || esc(o.balance.status)}</b>${o.balance.due ? `・${tm(o.balance.due.at)} 已通知` : ''}` : ''}</div>
+      ${o.cancel ? `<div class="bad"><b>已取消並退款</b> ${tm(o.cancel.at)}</div>` : ''}${o.ship ? `<div class="ok"><b>已寄出</b> ${tm(o.ship.at)}・${esc(o.ship.by)} ${esc(o.ship.no)}</div>` : ''}
+      ${inv}${o.invReq && o.invReq.t !== 'mail' ? `<div class="g">${{ bar: '手機條碼 ', ubn: '統編 ', love: '捐贈 ' }[o.invReq.t]}${esc(o.invReq.v)}${o.invReq.n ? ' ' + esc(o.invReq.n) : ''}</div>` : ''}
+      <div style="margin-top:8px">${esc(o.name)}　${esc(o.phone)}<br>${esc(o.email)}<br>${esc(o.addr)}</div>
+      ${mails.map(m => `<div>${MAIL_NAME[m.k]} ${m.ok ? `<span class="ok">寄了 ${tm(m.at)}</span>` : `<b class="bad">沒寄出：${esc(m.err)}</b>`} ${act(o.no, 'mail', '重寄', '再寄一次給客人？', `<input type="hidden" name="kind" value="${m.k}">`)}</div>`).join('')}
+      <div class="b">${btns.join('')}</div></div>`;
   };
-  const row = o => {
-    const pay = `${o.kind === 'deposit' ? '訂金' : '全額'} ${o.amount.toLocaleString()}・${o.pay === 'atm' ? 'ATM' : o.applePay ? 'Apple Pay' : '信用卡'}：<b>${label[o.status] || o.status}</b>`;
-    const bal = o.balance ? `<br>尾款 ${o.balance.amount.toLocaleString()}：<b>${label[o.balance.status] || o.balance.status}</b>${o.status === 'paid' && o.balance.status !== 'paid' ? `<br><small>付尾款連結：${esc(o.back)}#/done/${esc(o.no)}</small>` : ''}` : '';
-    const all = o.status === 'paid' && (!o.balance || o.balance.status === 'paid');
-    return `<tr class="${all ? 'paid' : o.status}"><td>${esc(o.createdAt.slice(0, 16).replace('T', ' '))}</td><td>${esc(o.no)}${o.env === 'prod' ? '' : '<br><small>測試</small>'}</td><td>${esc(o.item)}<br>總價 ${(o.total || o.amount).toLocaleString()}</td><td>${pay}${bal}${o.flag ? '<br>' + esc(o.flag) : ''}${all ? '<br><b>✓ 全部付清</b>' : ''}</td><td>${invCell(o.no, o.status === 'paid', o.kind === 'deposit' ? '訂金' : '')}${o.balance ? invCell(o.balance.no, o.balance.status === 'paid', '尾款') : ''}${o.invReq && o.invReq.t !== 'mail' ? `<small>${{ bar: '手機條碼 ', ubn: '統編 ', love: '捐贈 ' }[o.invReq.t]}${esc(o.invReq.v)}${o.invReq.n ? ' ' + esc(o.invReq.n) : ''}</small>` : ''}</td><td>${esc(o.name)}<br>${esc(o.phone)}<br>${esc(o.email)}<br>${esc(o.addr)}</td></tr>`;
-  };
-  return html(`<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Vanguard 訂單</title>
-<style>body{font-family:system-ui,sans-serif;margin:16px;font-size:15px}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ddd;padding:10px 8px;text-align:left;vertical-align:top}tr.paid b{color:#0a7a2f}tr.failed b{color:#b00}tr.awaiting_atm b{color:#a66b00}small{color:#666;font-size:13px;word-break:break-all}</style></head>
-<body><h2>Vanguard 訂單（${list.length} 筆）</h2><table><tr><th>時間</th><th>訂單編號</th><th>型號</th><th>付款</th><th>發票</th><th>買家</th></tr>${list.map(row).join('')}</table></body></html>`);
+  const stock = await Promise.all(Object.keys(MODELS).filter(k => MODELS[k].stock).map(async k => { const n = await stockLeft(env, k); return `<span>${k}　<b class="${n !== null && n <= 0 ? 'bad' : ''}">${n === null ? '沒設定（不限量）' : n <= 0 ? '賣完' + (n < 0 ? `，多賣 ${-n}` : '') : '剩 ' + n}</b></span>${act('', 'stock', '儲存', '', `<input type="hidden" name="model" value="${k}"><input name="n" type="number" min="0" max="999" inputmode="numeric" placeholder="手上幾${MODELS[k].unit || '支'}" style="width:110px">`)}`; }));
+  const mailOff = !env.RESEND_API_KEY || !env.RESEND_FROM ? '<div class="c flag bad"><b>寄信還沒設定</b><br>客人收不到確認信，你也收不到新訂單通知。</div>' : !env.SELLER_EMAIL ? '<div class="c flag bad"><b>還沒設定你收通知的信箱</b></div>' : '';
+  const cards = []; for (const o of list) cards.push(await card(o));
+  return adminPage(`<h2>Vanguard 訂單</h2>${mailOff}
+    <div class="c"><h3>現貨數量</h3><p class="g" style="margin:0 0 10px">填手上現在可以賣的數量，賣到 0 就自動停賣。清空再按儲存＝不限量。</p><div class="st">${stock.join('')}</div></div>
+    <p>${list.length} 筆${showAll ? '（含沒付款的）　<a href="/admin">只看付款的</a>' : '已付款或等轉帳　<a href="/admin?all=1">也看沒付款的</a>'}</p>${cards.join('') || '<div class="c">還沒有訂單。</div>'}`);
 }
-
-async function handleAdminInvoice(request, env) {
+async function handleAdminDo(request, env, url) {
+  const from = request.headers.get('Origin'); if (from && from !== 'null' && from !== url.origin) return loginPage('請從後台頁面操作。', 403);
+  if (!await isAdmin(request, env)) return loginPage('請先輸入密碼。');
   const f = Object.fromEntries(new URLSearchParams(await request.text()));
-  if (!env.ADMIN_KEY || f.key !== env.ADMIN_KEY) return page('需要密碼', '請用正確的後台網址開啟。');
-  const no = String(f.no || '').toUpperCase();
-  const r = f.act === 'void' ? await invVoid(env, no, '退款') : await invIssue(env, no, true);
-  const back = '/admin?key=' + encodeURIComponent(f.key);
-  return page(r.ok ? '完成' : '沒有成功', r.ok ? (f.act === 'void' ? `發票 ${r.rec.no} 已作廢。` : `發票 ${r.rec.no} 已開立。`) : '沒有成功：' + r.error, back);
+  const no = String(f.no || '').toUpperCase(), to = '/admin' + (no ? '#' + encodeURIComponent(no) : '');
+  const say = (title, msg) => page(title, msg, to, '回到訂單');
+  if (f.act === 'stock') {
+    if (!Object.hasOwn(MODELS, f.model) || !MODELS[f.model].stock) return say('沒有成功', '找不到這個現貨型號。');
+    const v = String(f.n ?? '').trim();
+    if (v !== '' && !/^\d{1,3}$/.test(v)) return say('沒有成功', '數量請填 0 到 999。');
+    if (v === '') await env.ORDERS.delete('stock:' + f.model); else await kvPut(env, 'stock:' + f.model, JSON.stringify({ n: +v, at: new Date().toISOString() }));
+    return say('完成', v === '' ? `${MODELS[f.model].name} 改成不限量。` : `${MODELS[f.model].name} 現貨改成 ${+v}。`);
+  }
+  if (!ORDER_NO.test(no)) return say('沒有成功', '訂單編號不對。');
+  if (f.act === 'void' || f.act === 'issue') {
+    const r = f.act === 'void' ? await invVoid(env, no, '退款') : await invIssue(env, no, true);
+    return say(r.ok ? '完成' : '沒有成功', r.ok ? `發票 ${r.rec.no} 已${f.act === 'void' ? '作廢' : '開立'}。` : '沒有成功：' + r.error);
+  }
+  const o = await getOrder(env, no); if (!o || o.kind === 'balance') return say('沒有成功', '找不到這筆訂單。');
+  const mailed = r => (r.ok ? '，信已經寄給客人' : `，但是信沒寄出（${r.err}），請自己通知客人`), now = new Date().toISOString();
+  if (f.act === 'check') { const c = await checkTrade(env, o, null); return say('完成', `綠界的結果：${{ paid: '已付款', failed: '付款失敗', '3d': '停在銀行驗證頁，沒有扣款', unsent: '客人沒有送出付款', wait: '還沒付款' }[c.state] || '現在問不到，請過一分鐘再試'}。`); }
+  if (f.act === 'unflag') { delete o.flag; await putOrder(env, o); return say('完成', '提醒已經拿掉。'); }
+  if (o.status !== 'paid') return say('沒有成功', '這筆訂單還沒付款。');
+  if (f.act === 'mail') { if (!MAIL_NAME[f.kind]) return say('沒有成功', '沒有這種信。'); const r = await mailBuyer(env, o, f.kind, true); return say(r.ok ? '完成' : '沒有成功', r.ok ? '信已經寄給客人。' : '信沒寄出：' + r.err); }
+  if (o.cancel) return say('沒有成功', '這筆訂單已經取消了。');
+  if (f.act === 'due') {
+    if (!o.balance || o.balance.status === 'paid') return say('沒有成功', '這筆沒有要付的尾款。');
+    o.balance.due = { at: now, by: twTime(new Date(Date.now() + BALANCE_DAYS * 864e5)).slice(0, 10) }; await putOrder(env, o);
+    return say('完成', '已記錄通知付尾款' + mailed(await mailBuyer(env, o, 'due', true)) + '。');
+  }
+  if (f.act === 'ship') {
+    const track = String(f.track || '').trim().slice(0, 40);
+    if (!/^[0-9A-Za-z-]{6,40}$/.test(track)) return say('沒有成功', '單號請填 6 碼以上的數字或英文。');
+    if (o.balance && o.balance.status !== 'paid') return say('沒有成功', '尾款還沒付清，不能寄出。');
+    o.ship = { at: now, by: MODELS[o.model] && MODELS[o.model].stock ? '黑貓宅急便' : 'FedEx', no: track }; await putOrder(env, o);
+    return say('完成', '已記錄寄出' + mailed(await mailBuyer(env, o, 'ship', true)) + '。');
+  }
+  if (f.act === 'cancel') {
+    o.cancel = { at: now, kind: 'refund' }; await putOrder(env, o);
+    if (!o.ship) await env.ORDERS.delete(`sold:${o.model}:${o.no}`); // 還沒寄出就取消，現貨加回來
+    return say('完成', '已記錄取消並退款' + mailed(await mailBuyer(env, o, 'cancel', true)) + '。發票記得按「作廢」。');
+  }
+  return say('沒有成功', '不認得這個動作。');
 }
 
-/* ---------- 5. 寄信（有設 Resend 才寄） ---------- */
-async function sendMail(env, to, subject, body) {
-  if (!env.RESEND_API_KEY || !to) return false;
-  try {
-    const r = await fetch('https://api.resend.com/emails', {
-      method: 'POST', headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from: env.RESEND_FROM || 'Vanguard Taiwan <noreply@example.com>', to, subject, html: `<div style="font-family:sans-serif;font-size:15px;line-height:1.7">${body}</div>` }),
-    });
-    return r.ok;
-  } catch { return false; }
+/* ---------- 5. 寄信（Resend） ----------
+ * 每一封的結果都記在 KV「mail:<訂單>:<哪一封>」，後台看得到有沒有寄出、可以重寄。寄信失敗不影響付款。 */
+async function sendMail(env, key, to, subject, body, force) {
+  const mk = 'mail:' + key; let old = null; try { old = JSON.parse((await env.ORDERS.get(mk)) || 'null'); } catch {}
+  if (old && old.ok && !force) return old;
+  let rec = { ok: false, err: '' };
+  if (!env.RESEND_API_KEY || !env.RESEND_FROM) rec.err = '寄信還沒設定';
+  else if (!to) rec.err = '沒有收件信箱';
+  else for (let i = 0; i < 2 && !rec.ok; i++) {
+    const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 8e3);
+    try {
+      const r = await fetch((env.RESEND_BASE || 'https://api.resend.com') + '/emails', {
+        method: 'POST', signal: ac.signal,
+        // 綠界通知和買家回來會同時觸發：同一個 Idempotency-Key，Resend 只會寄一封
+        headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json', 'Idempotency-Key': key + (force ? ':' + Math.floor(Date.now() / 5e3) : '') },
+        body: JSON.stringify({ from: env.RESEND_FROM, to, subject, ...(env.SELLER_EMAIL && to !== env.SELLER_EMAIL ? { reply_to: env.SELLER_EMAIL } : {}), html: `<div style="font-family:sans-serif;font-size:16px;line-height:1.7;color:#111">${body}</div>` }),
+      });
+      if (r.ok || r.status === 409) rec = { ok: true };
+      else { rec.err = `寄信服務回 ${r.status}`; if (r.status < 500 && r.status !== 429) break; }
+    } catch { rec.err = '寄信服務沒有回應'; } finally { clearTimeout(tm); }
+    if (!rec.ok && i === 0) await new Promise(r => setTimeout(r, 1500));
+  }
+  rec.at = new Date().toISOString();
+  console.log('mail', key, rec.ok ? 'sent' : rec.err);
+  await kvPut(env, mk, JSON.stringify(rec), { expirationTtl: 400 * 86400 });
+  return rec;
 }
 const nt = n => 'NT$' + Number(n).toLocaleString('en-US');
+const orderInfo = o => `訂單編號：<b>${esc(o.no)}</b><br>型號：${esc(o.item)}<br>商品總價：${nt(o.total || o.amount)}`;
+function buyerMail(o, kind) { // 每一封給客人的信：[主旨, 內容]
+  const link = `${o.back}#/done/${o.no}`, a = `<a href="${esc(link)}">${esc(link)}</a>`, stock = !!(MODELS[o.model] && MODELS[o.model].stock), b = o.balance;
+  if (kind === 'paid' && o.kind === 'deposit') return ['訂金付款完成', `我們收到您的訂金 ${nt(o.amount)} 了，會向美國原廠叫貨，約 2 週從美國寄出。<br>原廠寄出前會再 Email 通知您，請在通知後 ${BALANCE_DAYS} 天內付清尾款 ${nt(b.amount)}，付清後原廠用 FedEx 直接寄到您家。付尾款在這裡：${a}<br>FedEx 從美國寄來時，海關會傳 EZ WAY 實名認證簡訊給您，請按確認；關稅和運費由我們負擔。<br>付訂金後 24 小時內可以取消並全額退款；之後已向原廠下單，因個人因素取消，訂金不退。超過 2 週還沒寄出或原廠延遲，可以取消並全額退款。`];
+  if (kind === 'paid') return ['付款完成', `我們收到您的付款 ${nt(o.amount)} 了。${stock ? '這是台灣現貨，會在 2 個工作天內用黑貓宅急便寄出，寄出時會再 Email 給您單號。<br>建議開箱時錄影；運送中撞壞，請在收到後 24 小時內傳照片給我們，我們直接換新。' : '會向美國原廠叫貨，約 2 週用 FedEx 寄出。海關會傳 EZ WAY 實名認證簡訊給您，請按確認。'}<br>查訂單：${a}`];
+  if (kind === 'balance' && b) return ['尾款付款完成', `我們收到您的尾款 ${nt(b.amount)} 了，這筆訂單已全部付清，原廠會用 FedEx 直接寄到您家，寄出時會再 Email 給您單號。<br>海關會傳 EZ WAY 實名認證簡訊給您，請按確認，包裹才不會卡在海關。`];
+  if (kind === 'due' && b) return ['您的麥克風做好了，請付尾款', `原廠已經做好您的 ${esc(o.item)}，付清尾款就會用 FedEx 直接寄到您家。<br>尾款：<b>${nt(b.amount)}</b><br>請在 <b>${esc((b.due && b.due.by) || '')}</b> 前付清：${a}`];
+  if (kind === 'ship' && o.ship) return ['您的麥克風寄出了', `${esc(o.item)} 已經用${esc(o.ship.by)}寄出。<br>查件單號：<b>${esc(o.ship.no)}</b><br>${o.ship.by === 'FedEx' ? '海關會傳 EZ WAY 實名認證簡訊給您，請按確認，包裹才不會卡在海關。<br>' : ''}建議開箱時錄影；運送中撞壞，請在收到後 24 小時內傳照片給我們，我們直接換新。<br>收到隔天起 7 天內可以無條件退貨。`];
+  if (kind === 'cancel' && o.cancel) return ['訂單已取消並退款', `這筆訂單已經取消，付過的錢 ${nt(o.amount + (b && b.status === 'paid' ? b.amount : 0))} 全額退還。${o.pay === 'atm' ? '款項會退到您提供的帳戶。' : '信用卡退款會退回原卡，入帳時間依發卡銀行，通常會出現在這期或下一期帳單。'}`];
+  return null;
+}
+async function mailBuyer(env, o, kind, force) {
+  if (kind === 'atm') return notifyAtm(env, o, o, force);
+  const m = buyerMail(o, kind); if (!m) return { ok: false, err: '這筆訂單不適用這封信' };
+  return sendMail(env, `${o.no}:${kind}`, o.email, `Vanguard ${m[0]} · ${o.no}`, `${esc(o.name)} 您好，<br><br>${m[1]}<br><br>${orderInfo(o)}`, force);
+}
+const notifySeller = (env, o, todo, note, key) => sendMail(env, `${o.no}:s-${key}`, env.SELLER_EMAIL, `${todo} ${o.item} · ${o.no}`, `${note ? `<b>${esc(note)}</b><br><br>` : ''}${orderInfo(o)}<br>買家：${esc(o.name)} ${esc(o.phone)}<br>${esc(o.email)}<br>收件地址：${esc(o.addr)}`);
 async function notifyPaid(env, o, what) {
-  const link = `${o.back}#/done/${o.no}`;
-  const info = `訂單編號：<b>${esc(o.no)}</b><br>型號：${esc(o.item)}<br>商品總價：${nt(o.total || o.amount)}`;
-  const stock = !!(MODELS[o.model] && MODELS[o.model].stock);
-  let msg, sub, todo;
-  if (what === 'deposit') {
-    sub = '訂金付款完成'; todo = '【要向原廠下單】';
-    msg = `我們收到您的訂金 ${nt(o.amount)} 了，會向美國原廠叫貨，約 2 週做好。<br>原廠寄出前會再 Email 通知您，請在通知後 7 天內付清尾款 ${nt(o.balance.amount)}，付清後原廠用 FedEx 直接寄到您家：<a href="${esc(link)}">${esc(link)}</a><br>FedEx 從美國寄來時，海關會傳 EZ WAY 實名認證簡訊給您，請按確認；關稅和運費由我們負擔。<br>付訂金後 24 小時內可以取消並全額退款；之後已向原廠下單，因個人因素取消，訂金不退。超過 2 週還沒寄出或原廠延遲，可以取消並全額退款。`;
-  } else if (what === 'balance') {
-    sub = '尾款付款完成'; todo = '【請原廠 FedEx 寄出】';
-    msg = `我們收到您的尾款 ${nt(o.balance.amount)} 了，這筆訂單已全部付清，原廠會用 FedEx 直接寄到您家。<br>海關會傳 EZ WAY 實名認證簡訊給您，請按確認，包裹才不會卡在海關。`;
-  } else if (stock) {
-    sub = '付款完成'; todo = '【要寄貨・2 個工作天內黑貓】';
-    msg = `我們收到您的付款 ${nt(o.amount)} 了。這支是台灣現貨，會在 2 個工作天內用黑貓宅急便寄出，寄出時會再通知您。<br>建議開箱時錄影；運送中撞壞，請在收到後 24 小時內傳照片給我們，我們直接換新。`;
-  } else {
-    sub = '付款完成'; todo = '【要向原廠下單】';
-    msg = `我們收到您的付款 ${nt(o.amount)} 了，會向美國原廠叫貨，約 2 週用 FedEx 直接寄到您家。海關會傳 EZ WAY 實名認證簡訊給您，請按確認。`;
-  }
-  await sendMail(env, o.email, `Vanguard ${sub} · ${o.no}`, `${esc(o.name)} 您好，<br><br>${msg}<br><br>${info}`);
-  await sendMail(env, env.SELLER_EMAIL, `${todo} ${sub} · ${o.item}`, `${info}<br>買家：${esc(o.name)} ${esc(o.phone)}<br>${esc(o.email)}<br>收件地址：${esc(o.addr)}`);
+  const todo = o.flag ? '【先看提醒】' : what === 'deposit' ? '【要向原廠下單】' : what === 'balance' ? '【請原廠 FedEx 寄出】' : '【要寄貨・2 個工作天內黑貓】';
+  await Promise.all([mailBuyer(env, o, what === 'balance' ? 'balance' : 'paid'), notifySeller(env, o, todo, o.flag, what)]);
 }
-async function notifyAtm(env, o, t) {
-  await sendMail(env, o.email, `Vanguard ATM 轉帳資訊 · ${o.no}`, `${esc(o.name)} 您好，<br><br>請在 <b>${esc(t.atm.expire)}</b> 前轉帳：<br>銀行代碼：<b>${esc(t.atm.bankCode)}</b><br>帳號：<b>${esc(t.atm.account)}</b><br>金額：${nt(t.amount)}<br><br>轉帳完成後會再寄確認信給您。`);
-}
+const notifyAtm = (env, o, t, force) => sendMail(env, `${t.no}:atm`, o.email, `Vanguard ATM 轉帳資訊 · ${o.no}`, `${esc(o.name)} 您好，<br><br>請在 <b>${esc(t.atm && t.atm.expire)}</b> 前轉帳：<br>銀行代碼：<b>${esc(t.atm && t.atm.bankCode)}</b><br>帳號：<b>${esc(t.atm && t.atm.account)}</b><br>金額：${nt(t.amount)}<br><br>轉帳完成後會再寄確認信給您。`, force);
 
 /* ---------- 路由 ---------- */
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    const p = url.pathname;
+    const p = url.pathname, post = request.method === 'POST', get = request.method === 'GET';
     if (request.method === 'OPTIONS') return new Response(null, { headers: { ...cors(request, env), 'Access-Control-Allow-Methods': 'GET', 'Access-Control-Max-Age': '86400' } });
-    if (p === '/checkout' && request.method === 'POST') return handleCheckout(request, env, url);
-    if (p === '/checkout-balance' && request.method === 'POST') return handleBalance(request, env, url);
-    if (p === '/ecpg/token' && request.method === 'POST') return handleEcpgToken(request, env, url);
-    if (p === '/ecpg/pay' && request.method === 'POST') return handleEcpgPay(request, env, ctx);
-    if (p === '/ecpg/query' && request.method === 'GET') return handleEcpgQuery(request, env, url);
-    if (p === '/ecpg-notify' && request.method === 'POST') return handleEcpgNotify(request, env, ctx);
-    if (p === '/ecpg-result' && request.method === 'POST') return handleEcpgResult(request, env, ctx);
-    if ((p === '/ecpay/notify' || p === '/ecpay/atm-info') && request.method === 'POST') return handleServerNotify(request, env, ctx);
-    if ((p === '/ecpay/result' || p === '/ecpay/atm-back') && request.method === 'POST') return handleBuyerBack(request, env, ctx);
-    if (p.startsWith('/order/') && request.method === 'GET') return handleOrderStatus(request, env, p.slice(7));
-    if (p === '/admin/invoice' && request.method === 'POST') return handleAdminInvoice(request, env);
-    if (p === '/admin') return handleAdmin(request, env, url);
+    if (p === '/checkout' && post) return handleCheckout(request, env, url, ctx);
+    if (p === '/checkout-balance' && post) return handleBalance(request, env, url, ctx);
+    if (p === '/ecpg/token' && post) return handleEcpgToken(request, env, url, ctx);
+    if (p === '/ecpg/pay' && post) return handleEcpgPay(request, env, ctx);
+    if (p === '/ecpg/query' && get) return handleEcpgQuery(request, env, url, ctx);
+    if (p === '/ecpg-notify' && post) return handleEcpgNotify(request, env, ctx);
+    if (p === '/ecpg-result' && post) return handleEcpgResult(request, env, ctx);
+    if ((p === '/ecpay/notify' || p === '/ecpay/atm-info') && post) return handleServerNotify(request, env, ctx);
+    if ((p === '/ecpay/result' || p === '/ecpay/atm-back') && post) return handleBuyerBack(request, env, ctx);
+    if (p === '/stock' && get) return handleStock(request, env);
+    if (p.startsWith('/order/') && get) return handleOrderStatus(request, env, p.slice(7), url, ctx);
+    if (p === '/admin/login' && post) return handleAdminLogin(request, env, url);
+    if (p === '/admin/do' && post) return handleAdminDo(request, env, url);
+    if (p === '/admin' && get) return handleAdmin(request, env, url);
     if (p === '/') return new Response('Vanguard Taiwan API', { headers: { 'content-type': 'text/plain' } });
     return new Response('Not found', { status: 404 });
   },
 };
-export { checkMac, ecpayUrlEncode, MODELS, invEncrypt, invDecrypt, invConfig };
+const termsVersion = () => TERMS_VERSION; // 測試用（Worker 只能匯出函式，不能匯出文字）
+export { checkMac, ecpayUrlEncode, MODELS, termsVersion, invEncrypt, invDecrypt, invConfig };

@@ -1,9 +1,9 @@
 // 信用卡付款面板（綠界站內付 2.0）測試：先跑本機後台（npx wrangler dev --config worker/wrangler.toml --local --port 8788），再 node worker/test/ecpg.mjs
 // 拿 Token 會真的連綠界「測試環境」（公開測試帳號，不會扣款）；付款結果用公開測試金鑰自己加密，模擬綠界送來的通知。
-import { invEncrypt } from '../worker.js';
-const API = process.env.API || 'http://localhost:8788', AGREE = '2026-12-08';
+import { invEncrypt, termsVersion } from '../worker.js';
+const API = process.env.API || 'http://localhost:8788', AGREE = termsVersion();
 const CFG = { merchantId: '3002607', hashKey: 'pwFHCqoQZGmho4w6', hashIV: 'EkRm7iFT261dpevs' }; // 綠界官方公開的測試特店
-const buyer = { name: '測試買家', phone: '0912345678', addr: '台北市信義區測試路 1 號', email: 'test@example.com', back: 'http://localhost:8790/', agree: AGREE };
+const buyer = { name: '測試買家', phone: '0912345678', addr: '台北市信義區測試路 1 號', email: 'test@example.com', back: 'http://localhost:8790/', agree: AGREE, again: '1' };
 const post = async (path, obj) => { const r = await fetch(API + path, { method: 'POST', headers: { 'content-type': 'text/plain;charset=UTF-8' }, body: JSON.stringify(obj) }); return { s: r.status, j: await r.json().catch(() => null) }; };
 const q = async no => (await (await fetch(API + '/ecpg/query?no=' + no)).json());
 const st = async no => (await (await fetch(API + '/order/' + no)).json());
@@ -36,7 +36,7 @@ ok('完成頁查得到', (await st(a)).status === 'paid');
 
 console.log('— 現貨型號付全額');
 for (const [mm, amt] of [['V1S', 69900], ['V1', 36900]]) { const x = await post('/ecpg/token', { ...buyer, kind: 'order', model: mm }); ok(`${mm} 現貨付全額 ${amt}`, x.j && x.j.ecpg && x.j.ecpg.amount === amt && !x.j.ecpg.deposit, JSON.stringify(x.j).slice(0, 120)); }
-ok('V24 叫貨先付 30% = 92,700', (await post('/ecpg/token', { ...buyer, kind: 'order', model: 'V24' })).j.ecpg.amount === 92700);
+ok('V24 叫貨先付 40% = 123,600', (await post('/ecpg/token', { ...buyer, kind: 'order', model: 'V24' })).j.ecpg.amount === 123600);
 
 console.log('— 3D 驗證回來（失敗）');
 r = await post('/ecpg/token', { ...buyer, kind: 'order', model: 'V1' });
@@ -70,6 +70,24 @@ ok('信用卡＋Apple Pay 一起要 Token，綠界接受', !!ap, JSON.stringify(
 s = await q(ap);
 ok('Apple Pay 通知 → 已付款、顯示 Apple Pay', s.paid && /^Apple Pay/.test(s.method), JSON.stringify(s));
 ok('完成頁標 Apple Pay', (await st(ap)).applePay === true);
+
+console.log('— 直接問綠界這筆付了沒');
+const ask = async no => (await (await fetch(API + '/ecpg/query?check=1&no=' + no)).json());
+r = await post('/ecpg/token', { ...buyer, kind: 'order', model: 'V13' });
+s = await ask(r.j.ecpg.no);
+ok('沒送出的 → unsent，不算付款', s.state === 'unsent' && !s.paid, JSON.stringify(s));
+s = await (await fetch(API + '/order/' + r.j.ecpg.no + '?check=1')).json();
+ok('完成頁也問得到', s.ok && s.state === 'unsent' && s.status === 'pending');
+const bp = await post('/ecpg/pay', { no: r.j.ecpg.no, payToken: 'bad-token', email: 'test@example.com' });
+ok('付款被退 → 中文訊息、請 App 換新編號', bp.j.renew === true && !/[a-z]{4,}/i.test(bp.j.message), JSON.stringify(bp.j));
+ok('同一個編號不能再用', (await post('/ecpg/pay', { no: r.j.ecpg.no, payToken: 'x', email: 'test@example.com' })).j.renew === true);
+const me = { ...buyer, again: '', email: `ec${Date.now()}@example.com`, kind: 'order', model: 'V13' };
+r = await post('/ecpg/token', me); await notify(result(r.j.ecpg.no, 42800));
+const dd = await post('/ecpg/token', me);
+ok('付過了再按付款 → 先問，不開面板', dd.s === 409 && dd.j.dup === 'paid' && dd.j.no === r.j.ecpg.no, JSON.stringify(dd.j));
+ok('說要再買一支 → 可以', (await post('/ecpg/token', { ...me, again: '1' })).j.ok);
+r = await post('/ecpg/token', { ...me, email: 'w' + me.email }); await notify({ ...result(r.j.ecpg.no, 42800, 10300066) });
+ok('綠界說「待確認」→ 不算失敗', (await q(r.j.ecpg.no)).status === 'pending');
 
 console.log(`\n${pass} 過、${fail} 沒過`);
 process.exit(fail ? 1 : 0);

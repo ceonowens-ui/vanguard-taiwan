@@ -1,4 +1,4 @@
-/* VANGUARD 台灣 — 手機購買 App（測試版） */
+/* VANGUARD 台灣 — 手機購買 App */
 const MODELS = [
   {
     id: 'V13', name: 'V13', card: 'V13 GEN2', line: 'VANGUARD · GEN2', kind: '真空管電容麥克風', type: '真空管電容',
@@ -9,15 +9,17 @@ const MODELS = [
     desc: '聲音溫暖、厚實、有空氣感。人聲錄進去像唱片，不是冷冰冰的數位感。',
     details: [
       ['HAND-PICKED TUBES', '手挑真空管、金色振膜，溫暖厚實的聲音從這裡來。', 342 / 465],
-      ['EVERYTHING INCLUDED', '附 PS-13 電源、木盒、避震架與專用線材。', 342 / 475],
-      ['BUILT FOR THE ROOM', '放進錄音室，人聲、配音、木吉他都適合。', 342 / 472],
+      ['GOLD CAPSULE', '金屬編織網罩後面，是 V13 的大振膜。', 3 / 4],
+      ['SHOCK MOUNT INCLUDED', '附原廠 VLSM 防震架，放進錄音室就能用。', 3 / 4],
+      ['MADE IN USA', '酒紅色機身，美國組裝。', 3 / 4],
     ],
+    box: 'V13 麥克風、PS-13 電源供應器、VLSM 防震架、7-pin 麥克風線、電源線、木盒、可上鎖鋁箱',
     uses: ['人聲', '配音', '木吉他'],
     tracks: [{ title: '購物車（人聲成品）', sub: 'J-Sleeper x CDE x Young-G', src: 'audio/v13-gouwuche.mp3' }],
   },
   {
     id: 'V24', name: 'V24', card: 'V24', line: 'VANGUARD · TUBE', kind: '立體真空管麥克風', type: '立體真空管',
-    price: 308900, lead: '付款後約 2 週到貨', cats: ['樂器', '立體', '真空管'], heroPos: 'center 20%',
+    price: 308900, deposit: 0.4, lead: '付訂金後約 2 週從美國寄出', box: 'V24 麥克風、電源供應器、VLSM 防震架、麥克風線、SKB 防撞箱', cats: ['樂器', '立體', '真空管'], heroPos: 'center 20%',
     specs: [['2×9', '種指向'], ['CK12', '雙振膜'], ['120°', '可轉・15° 一格']],
     desc: '兩顆 CK12 振膜同軸疊放，每顆 9 種指向，X/Y、M/S、Blumlein 一支搞定。',
     details: [
@@ -28,7 +30,7 @@ const MODELS = [
   },
   {
     id: 'V14', name: 'V14', card: 'V14', line: 'VANGUARD · TUBE', kind: '可變電壓真空管麥克風', type: '可變電壓真空管',
-    price: 173900, lead: '付款後約 2 週到貨', cats: ['人聲', '樂器', '真空管'], heroPos: 'center 18%',
+    price: 173900, deposit: 0.3, lead: '付訂金後約 2 週從美國寄出', box: 'V14 麥克風、電源供應器、VLSM 防震架、麥克風線、SKB 防撞箱', cats: ['人聲', '樂器', '真空管'], heroPos: 'center 18%',
     specs: [['CK12', '經典振膜'], ['6072A', 'GE 真空管'], ['VV', '可變電壓']],
     desc: 'BeesNeez CK12 振膜加 GE 6072A 真空管，獨家可變電壓，還能切換三種高頻個性。',
     details: [
@@ -39,7 +41,7 @@ const MODELS = [
   },
   {
     id: 'V1S', name: 'V1S', card: 'V1S + LOLLI', line: 'VANGUARD · GEN2 + LOLLI', kind: '筆式電容麥克風・一對＋LOLLI 大振膜', type: '筆式立體對＋大振膜',
-    price: 69900, stock: true, lead: '付款後 2 個工作天內寄出', cats: ['樂器', '立體'], heroPos: 'center 25%',
+    price: 69900, stock: true, unit: '組', box: 'V1S 麥克風一對、10 顆振膜、VSSM 防震架兩個、立體收音桿、鋁箱', lead: '付款後 2 個工作天內寄出', cats: ['樂器', '立體'], heroPos: 'center 25%',
     specs: [['PAIR', '配對一對'], ['6', '種指向'], ['10', '顆可換振膜']],
     desc: '配對好的一對筆式麥克風，加兩顆 LOLLI 大振膜膠囊，共 10 顆振膜、6 種指向。鼓、鋼琴、木吉他立體收音都能用。',
     details: [
@@ -50,7 +52,7 @@ const MODELS = [
   },
   {
     id: 'V1', name: 'V1', card: 'V1 + LOLLI', line: 'VANGUARD · GEN2 + LOLLI', kind: '筆式電容麥克風＋LOLLI 大振膜', type: '筆式＋大振膜',
-    price: 36900, stock: true, lead: '付款後 2 個工作天內寄出', cats: ['人聲', '樂器'], heroPos: 'center 12%',
+    price: 36900, stock: true, box: 'V1 麥克風、5 顆振膜、VSSM 防震架、鋁箱', lead: '付款後 2 個工作天內寄出', cats: ['人聲', '樂器'], heroPos: 'center 12%',
     specs: [['5', '顆可換振膜'], ['6', '種指向'], ['34', 'mm 大振膜']],
     desc: '一支筆式麥克風，加上 LOLLI 大振膜膠囊，共 5 顆振膜、6 種指向。人聲、木吉他、鼓都能用，一支抵好幾支。',
     details: [
@@ -63,14 +65,17 @@ const MODELS = [
 // 現貨排前面（首頁、列表都照這個順序）
 MODELS.sort((x, y) => (y.stock ? 1 : 0) - (x.stock ? 1 : 0));
 const CATS = ['全部', '人聲', '樂器', '立體', '真空管'];
-const ATM_MAX = 200000; // 綠界 ATM 單筆上限，超過只能刷卡（後台也有同樣檢查）
+const ATM_MAX = 49999; // 綠界 ATM 單筆上限，超過只能刷卡（後台也有同樣檢查）
 // CÉON 2026-12-08：V13、V1、V1S 是台灣現貨，付全額、2 個工作天內黑貓寄出；
-// V14、V24 要向美國原廠叫貨，先付總價 30% 訂金，約 2 週原廠用 FedEx 直接寄到客人家，寄出前付尾款（後台 worker.js 也有同樣規則）
-const DEPOSIT_RATE = 0.3, CANCEL_HOURS = 24, ORDER_WEEKS = 2;
-const TERMS_VERSION = '2026-12-08'; // 購買須知／隱私權政策的版本；改內容時這裡和後台 worker.js 要一起改
-const depositOf = m => m.stock ? 0 : Math.round(m.price * DEPOSIT_RATE / 100) * 100;
+// V14、V24 要向美國原廠叫貨，先付訂金（V14 三成、V24 四成），約 2 週原廠用 FedEx 直接寄到客人家，寄出前付尾款（後台 worker.js 也有同樣規則）
+const CANCEL_HOURS = 24, ORDER_WEEKS = 2;
+const TERMS_VERSION = '2026-12-24'; // 購買須知／隱私權政策的版本；改內容時這裡和後台 worker.js 要一起改
+const depositOf = m => m.deposit ? Math.round(m.price * m.deposit / 100) * 100 : 0;
+const pct = m => Math.round(m.deposit * 100) + '%';
+const unitOf = m => m.unit || '支';
+const SOLD = new Set(); // 賣完的現貨型號（後台填的數量賣到 0）
 const shipBy = m => m.stock ? '黑貓宅急便寄到你家' : '美國原廠用 FedEx 直接寄到你家';
-const STOCK_TAG = m => m.stock ? '現貨' : '向原廠叫貨';
+const STOCK_TAG = m => SOLD.has(m.id) ? '現貨賣完了' : m.stock ? '現貨' : '向原廠叫貨';
 // 賣家資料（和 CHANCE 同一家：夏米爾企業社，綠界金流與電子發票也是同一個帳號）
 const SELLER = {
   name: '夏米爾企業社', taxId: '38472654', rep: '張紫瑩', addr: '臺北市中正區懷寧街76號',
@@ -130,10 +135,11 @@ function viewHome() {
         <img src="${cover(m)}" alt="Vanguard ${esc(m.card)}" ${m === MODELS[0] ? '' : 'loading="lazy"'}>
         ${m.motion && !REDUCE_MOTION ? `<video src="${m.motion}" muted autoplay loop playsinline preload="auto" aria-hidden="true"></video>` : ''}
         <div class="gt"></div><div class="gb"></div>
-        <div class="info"><span>${m.id === 'V1' || m.id === 'V1S' ? '+ LOLLI · GEN2' : esc(m.line)}</span><span>${nt(m.price)}</span></div>
+        <div class="info"><span>${m.id === 'V1' || m.id === 'V1S' ? '+ LOLLI · GEN2' : 'VANGUARD'}</span><span>${nt(m.price)}</span></div>
         <div class="big">${esc(m.name)}</div>
       </a>`).join('')}
     </div>
+    <div class="cover-seller">${esc(SELLER.name)}・統編 ${SELLER.taxId}</div>
     ${seen ? '' : '<div class="cover-hint" id="hint">左右滑看其他型號，點一下看介紹</div>'}
     <div class="dots" id="dots">${MODELS.map((_, i) => `<i class="${i === idx ? 'on' : ''}"></i>`).join('')}</div>
   </div>`;
@@ -167,6 +173,7 @@ function viewList() {
       <img src="${cover(m)}" alt="Vanguard ${esc(m.card)}" loading="lazy">
       <div class="m">${esc(m.card)}</div><div class="t">${esc(m.type)}</div><div class="p">${nt(m.price)}</div><div class="stk ${m.stock ? 'on' : ''}">${STOCK_TAG(m)}</div>
     </a>`).join('')}</div>
+    <p class="seller-line">${esc(SELLER.name)}・統一編號 ${SELLER.taxId}</p>
   </div>`;
   app.querySelectorAll('.chips button').forEach(b => b.onclick = () => { sessionStorage.setItem('vg_cat', b.dataset.cat); viewList(); });
 }
@@ -191,23 +198,24 @@ function viewProduct(id) {
       <p class="desc">${esc(m.desc)}</p>
       <div class="sec"><div class="label">IN DETAIL</div>
         ${m.details.map((d, i) => `<div class="detail"><h3>${esc(d[0])}</h3>
-          <img src="img/detail-${m.id}-${i + 1}.jpg?v=20261207d" alt="${esc(d[0])}" loading="lazy" style="aspect-ratio:${d[2]}">
+          <img src="img/detail-${m.id}-${i + 1}.jpg?v=20261224a" alt="${esc(d[0])}" loading="lazy" style="aspect-ratio:${d[2]}">
           <p>${esc(d[1])}</p></div>`).join('')}
       </div>
       <div class="sec"><div class="label">SUITED FOR</div><div class="pills">${m.uses.map(u => `<span>${esc(u)}</span>`).join('')}</div></div>
       ${m.tracks.length ? `<div class="sec"><div class="label">LISTEN</div><div class="tracks">${m.tracks.map((t, i) => trackRow(m, i)).join('')}</div></div>` : ''}
       <div class="sec"><div class="label">DETAILS</div><div class="rows">
-        <div><span>${m.stock ? '現貨' : '叫貨'}</span><span>${esc(m.lead)}</span></div>
+        <div><span>${m.stock ? '現貨' : '叫貨'}</span><span>${SOLD.has(m.id) ? '現貨賣完了' : esc(m.lead)}</span></div>
         <div><span>寄送</span><span>${shipBy(m)}・含稅含運</span></div>
-        ${depositOf(m) ? `<div><span>付款</span><span>先付 30% 訂金 ${nt(depositOf(m))}，原廠寄出前付尾款</span></div>` : ''}
+        <div><span>盒裝內容</span><span>${esc(m.box)}</span></div>
+        ${depositOf(m) ? `<div><span>付款</span><span>先付 ${pct(m)} 訂金 ${nt(depositOf(m))}，原廠寄出前付尾款</span></div>` : ''}
         <div><span>保固</span><span>5 年・${SELLER.replaceDays} 天內有問題換新</span></div>
         <div><span>保存</span><span>不用時請放防潮箱</span></div>
         <div><span>退貨</span><span>收到後 7 天內可無條件退貨</span></div>
       </div>
       <a class="textlink" href="#/terms">完整購買須知 ›</a></div>
     </div>
-    <div class="buybar"><div><div class="price">${nt(m.price)}</div><small>${depositOf(m) ? `先付訂金 ${nt(depositOf(m))}` : '現貨・含稅含運'}</small></div>
-      <a class="btn" href="#/order/${m.id}">${m.stock ? '立即購買' : '訂購'}</a></div>
+    <div class="buybar"><div><div class="price">${nt(m.price)}</div><small>${depositOf(m) ? `先付訂金 ${nt(depositOf(m))}` : SOLD.has(m.id) ? '含稅含運' : '現貨・含稅含運'}</small></div>
+      ${SOLD.has(m.id) ? '<button class="btn" disabled>現貨賣完了</button>' : `<a class="btn" href="#/order/${m.id}">${m.stock ? '立即購買' : '訂購'}</a>`}</div>
   </div>`;
   app.querySelector('.back').onclick = back;
   const fav = app.querySelector('.fav');
@@ -238,13 +246,25 @@ function busy(btn, text) { btn.dataset.text = btn.textContent; btn.disabled = tr
 // 從綠界按「上一頁」回來時，把按鈕恢復
 window.addEventListener('pageshow', e => { if (e.persisted) document.querySelectorAll('button[data-text]').forEach(b => { b.disabled = false; b.textContent = b.dataset.text; }); });
 function payRadios(amount, on) {
-  return `<button class="radio ${on === 'card' ? 'on' : ''}" data-pay="card"><i></i>信用卡一次付清</button>
-    ${amount > ATM_MAX ? '<div class="radio off"><i></i><span>ATM 轉帳<small>金額超過 ATM 上限，請用信用卡</small></span></div>'
+  return `<button class="radio ${on === 'card' ? 'on' : ''}" data-pay="card"><i></i>信用卡一次付清／Apple Pay</button>
+    ${amount > ATM_MAX ? `<div class="radio off"><i></i><span>ATM 轉帳<small>超過 ATM 單筆上限 ${nt(ATM_MAX)}，請用信用卡</small></span></div>`
       : `<button class="radio ${on === 'atm' ? 'on' : ''}" data-pay="atm"><i></i>ATM 轉帳</button>`}`;
+}
+
+// 小視窗：問一件事，兩個選擇
+function askBox(title, text, yes, no) {
+  return new Promise(done => {
+    const el = document.createElement('div'); el.className = 'ask'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true');
+    el.innerHTML = `<div class="ask-in"><h2>${esc(title)}</h2><p>${esc(text)}</p><button class="btn" data-a="1">${esc(yes)}</button>${no ? `<button class="btn ghost" data-a="0">${esc(no)}</button>` : ''}</div>`;
+    const end = v => { window.removeEventListener('hashchange', off); el.remove(); done(v); }, off = () => end(null);
+    el.onclick = e => { const b = e.target.closest('button'); if (b) end(b.dataset.a === '1'); else if (e.target === el) end(null); };
+    window.addEventListener('hashchange', off); document.body.appendChild(el); el.querySelector('button').focus({ preventScroll: true });
+  });
 }
 
 function viewOrder(id) {
   const m = byId(id); if (!m) return go('#/list');
+  if (SOLD.has(m.id)) return go('#/p/' + m.id, true);
   const dep = depositOf(m), charge = dep || m.price;
   const draftKey = 'vg_draft_' + m.id;
   let draft = {}; try { draft = JSON.parse(sessionStorage.getItem(draftKey)) || {}; } catch {}
@@ -254,9 +274,9 @@ function viewOrder(id) {
   const goText = () => pay === 'atm' ? '前往綠界取得轉帳帳號' : dep ? `付訂金 ${nt(charge)}` : `付款 ${nt(charge)}`;
   app.innerHTML = `<div class="page op ${dep ? 'has-dep' : ''}">
     ${BACK_BTN}
-    <h1>CHECKOUT</h1><p class="sub">${m.stock ? '現貨・2 個工作天內寄出' : '向原廠叫貨・約 2 週到貨'}</p>
+    <h1>CHECKOUT</h1><p class="sub">${m.stock ? '現貨・2 個工作天內寄出' : '向原廠叫貨・約 2 週從美國寄出'}</p>
     <div class="hr"></div>
-    <div class="item"><img src="${cover(m)}" alt=""><div><b>${esc(m.card)}</b><span>${esc(m.kind)}・1 支</span><div class="p">${nt(m.price)}</div></div></div>
+    <div class="item"><img src="${cover(m)}" alt=""><div><b>${esc(m.card)}</b><span>${esc(m.kind)}・<nobr>1 ${unitOf(m)}</nobr></span><div class="p">${nt(m.price)}</div></div></div>
     <div class="hr" style="margin-top:0"></div>
     ${dep ? `<div class="sec" style="margin-top:32px"><div class="label">訂金與尾款</div>
       <div class="rows">
@@ -264,7 +284,7 @@ function viewOrder(id) {
         <div><span>原廠寄出前付尾款</span><span>${nt(m.price - dep)}</span></div>
       </div>
       <ul class="notes">
-        <li>這支要向美國原廠叫貨，原廠售出不退，所以先付總價 30% 訂金。</li>
+        <li>這支要向美國原廠叫貨，原廠售出不退，所以先付總價 ${pct(m)} 訂金。</li>
         <li>付訂金後 ${CANCEL_HOURS} 小時內可以取消，訂金全額退還。之後我們就向原廠下單，因個人因素取消，訂金不退。</li>
         <li>付訂金後超過 ${ORDER_WEEKS} 週還沒寄出，你可以取消，訂金全額退還。</li>
         <li>原廠做好、寄出前用 Email 通知你，7 天內付清尾款，原廠就用 FedEx 直接寄到你家。</li>
@@ -275,7 +295,7 @@ function viewOrder(id) {
       <form id="f" novalidate class="radios">
         <label class="field"><input name="name" autocomplete="name" placeholder="姓名" value="${esc(saved.name || '')}"></label>
         <label class="field"><input name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="手機號碼" value="${esc(saved.phone || '')}"></label>
-        <label class="field"><textarea name="addr" autocomplete="street-address" placeholder="收件地址（${m.stock ? '黑貓' : 'FedEx'}寄到這裡）">${esc(saved.addr || '')}</textarea></label>
+        <label class="field"><textarea name="addr" autocomplete="street-address" placeholder="收件地址（${m.stock ? '黑貓' : 'FedEx '}寄到這裡）">${esc(saved.addr || '')}</textarea></label>
         <label class="field"><input name="email" type="email" inputmode="email" autocomplete="email" placeholder="Email（寄送訂單確認和發票）" value="${esc(saved.email || '')}"></label>
       </form>
     </div>
@@ -285,7 +305,7 @@ function viewOrder(id) {
     </div>
     <div class="sec" style="margin-top:24px"><div class="label">NOTES</div>
       <ul class="notes">
-        <li>${m.stock ? '台灣現貨，付款後 2 個工作天內用黑貓宅急便寄出。' : `付訂金後向美國原廠叫貨，約 ${ORDER_WEEKS} 週原廠用 FedEx 直接寄到你家。海關會請你用 EZ WAY 做實名認證，跟著簡訊按確認就好；關稅和運費已經含在價格裡。`}</li>
+        <li>${m.stock ? '台灣現貨，付款後 2 個工作天內用黑貓宅急便寄出。' : `付訂金後向美國原廠叫貨，約 ${ORDER_WEEKS} 週原廠做好，用 FedEx 直接寄到你家。海關會請你用 EZ WAY 做實名認證，跟著簡訊按確認就好；關稅和運費已經含在價格裡。`}</li>
         <li>收到商品隔天起 7 天內，可以無條件退貨（消保法）。</li>
         <li>建議開箱時錄影，運送中撞壞時我們可以馬上跟物流求償、換新給你。</li>
         <li>收到 ${SELLER.replaceDays} 天內有問題，直接換一支新的給你。</li>
@@ -293,11 +313,16 @@ function viewOrder(id) {
         ${m.cats.includes('真空管') ? `<li>真空管是消耗品，長時間連續開機會縮短壽命。真空管保固 90 天，超過 90 天的真空管老化或故障不保固、不退換，可以付費更換。</li>` : ''}
         <li>台灣潮濕，麥克風不用時請放進防潮箱（濕度 40–50%）。沒有防潮造成的受潮故障，不在保固範圍。</li>
       </ul></div>
+    <div class="sec" style="margin-top:36px"><div class="label">賣家</div><div class="rows">
+        <div><span>公司</span><span>${esc(SELLER.name)}</span></div>
+        <div><span>統一編號</span><span>${SELLER.taxId}</span></div>
+        <div><span>客服</span><span>${esc(SELLER.email)}</span></div>
+      </div></div>
     <label class="agree" id="agreeBox"><input type="checkbox" id="agree" ${draft.agree ? 'checked' : ''}>
       <span>我已閱讀並同意 <a href="#/terms">購買須知</a> 和 <a href="#/privacy">隱私權政策</a></span></label>
     <div class="err" id="err"></div>
     <div class="total"><div class="row"><span class="label">${dep ? '今天先付訂金' : 'TOTAL'}</span><b>${nt(charge)}</b></div>
-      ${dep ? `<div class="row2">總價 ${nt(m.price)}，尾款 ${nt(m.price - dep)} 原廠寄出前付</div>` : ''}
+      ${dep ? `<div class="row2">總價 ${nt(m.price)}，寄出前付尾款 ${nt(m.price - dep)}</div>` : ''}
       <button class="btn" id="go">${goText()}</button></div>
   </div>`;
   app.querySelector('.back').onclick = back;
@@ -333,7 +358,7 @@ function viewOrder(id) {
     pay = r.dataset.pay; app.querySelectorAll('#payRadios .radio').forEach(x => x.classList.toggle('on', x === r));
     btn.textContent = goText(); saveDraft();
   });
-  btn.onclick = () => {
+  const submit = again => {
     const v = Object.fromEntries(new FormData(f));
     Object.keys(v).forEach(k => v[k] = v[k].trim());
     const bad = [];
@@ -357,10 +382,11 @@ function viewOrder(id) {
       return;
     }
     err.textContent = '';
-    store.set('buyer', { ...v, ...iv }); sessionStorage.removeItem(draftKey);
+    store.set('buyer', { ...v, ...iv }); saveDraft();
+    const more = again ? { again: '1' } : {};
     if (pay === 'atm') {
       busy(btn, '正在前往綠界…');
-      postTo('/checkout', { ...v, ...iv, model: m.id, pay, agree: TERMS_VERSION, back: location.origin + location.pathname });
+      postTo('/checkout', { ...v, ...iv, ...more, model: m.id, pay, agree: TERMS_VERSION, back: location.origin + location.pathname });
       return;
     }
     // 信用卡：從下面滑出付款面板（金額、品名以後台回來的為準）
@@ -368,11 +394,19 @@ function viewOrder(id) {
     EcpayPaysheet.start({
       email: v.email, name: v.name, phone: v.phone.replace(/[\s-]/g, ''),
       item: m.card + (dep ? ' 訂金' : ''), amount: charge, subLabel: dep ? '今天先付訂金' : '小計',
-      extra: { kind: 'order', model: m.id, addr: v.addr, ...iv, agree: TERMS_VERSION },
+      extra: { kind: 'order', model: m.id, addr: v.addr, ...iv, ...more, agree: TERMS_VERSION },
       back: location.origin + location.pathname,
-      onPaid: info => go('#/done/' + info.no),
+      onPaid: info => { sessionStorage.removeItem(draftKey); go('#/done/' + info.no); },
+      onUnknown: info => go('#/done/' + info.no),
+      onRefuse: r => {
+        if (r.soldOut) { SOLD.add(m.id); askBox('現貨賣完了', r.message, '知道了').then(() => go('#/p/' + m.id, true)); return true; }
+        if (!r.dup) return false;
+        askBox(r.title, r.message, '看那筆訂單', `再買一${unitOf(m)}`).then(x => { if (x === true) go('#/done/' + r.no); else if (x === false) submit(true); });
+        return true;
+      },
     }).finally(() => { btn.disabled = false; btn.textContent = btn.dataset.text; });
   };
+  btn.onclick = () => submit(false);
 }
 
 function rememberOrder(o) {
@@ -382,7 +416,7 @@ function rememberOrder(o) {
 function atmBox(a, amount) {
   return `<div class="box atm">
     <div><span>銀行代碼</span><span class="wide">${esc(a.bankCode)}</span></div>
-    <div><span>轉帳帳號</span><span class="wide">${esc(a.account)}</span></div>
+    <div><span>轉帳帳號</span><span class="wide-no">${esc(a.account)}<button class="copy" data-copy="${esc(a.account)}">複製帳號</button></span></div>
     <div><span>轉帳金額</span><span class="wide">${nt(amount)}</span></div>
     <div><span>繳費期限</span><span>${esc(a.expire)}</span></div>
   </div>`;
@@ -396,61 +430,85 @@ function viewDemoDone(no) { // 假資料模式（?paysheet=demo）的付款完�
     <p class="testnote">這是付款面板的示範畫面，沒有連綠界、沒有扣款。</p><a class="btn" href="#/list">回麥克風列表</a></div>`;
   EcpayPaysheet.renderReceipt(document.getElementById('rc'), EcpayPaysheet.lastPaid(no));
 }
+const COPY_FAIL = '複製不了，請長按帳號';
 async function viewDone(no, tries = 0) {
   if (/^DEMO/.test(no)) return viewDemoDone(no);
   if (tries === 0) app.innerHTML = `<div class="page done"><p>正在確認付款結果…</p></div>`;
-  let o = null;
-  try { const r = await fetch(API + '/order/' + encodeURIComponent(no), { cache: 'no-store' }); if (r.ok) o = await r.json(); } catch {}
+  let o = null, gone = false;
+  // 第一次只看後台記的結果；還沒有結果就請後台直接問綠界（check=1）
+  try { const r = await fetch(API + '/order/' + encodeURIComponent(no) + (tries ? '?check=1' : ''), { cache: 'no-store' }); if (r.ok) o = await r.json(); gone = r.status === 404; } catch {}
   if (location.hash !== '#/done/' + no) return; // 已離開這頁
   if (!o || !o.ok) {
-    app.innerHTML = `<div class="page done"><h1>查不到這筆訂單</h1><p>網路可能不穩，請稍後再開一次。<br>付款有問題請直接私訊我們的 Instagram。</p>
-      <a class="btn" href="#/contact">聯絡我們</a></div>`;
+    app.innerHTML = `<div class="page done"><h1>${gone ? '查不到這筆訂單' : '現在連不上網路'}</h1>
+      <p>${gone ? '訂單編號可能不對。' : '還不知道付款結果，先不要再付一次。'}<br>付款有問題請 Email 給我們，附上訂單編號：</p><p class="wide-no">${esc(no)}</p>
+      <button class="btn" id="again">再查一次</button><a class="btn ghost" href="mailto:${SELLER.email}?subject=${encodeURIComponent('Vanguard 訂單 ' + no)}">寫 Email 給我們</a></div>`;
+    document.getElementById('again').onclick = () => viewDone(no, 0);
     return;
   }
   rememberOrder(o);
+  if (o.status === 'paid') sessionStorage.removeItem('vg_draft_' + o.model);
   const m = byId(o.model);
   const dep = o.kind === 'deposit' && o.balance; const b = o.balance;
-  const waiting = o.status === 'pending' || (dep && o.status === 'paid' && b.status === 'pending');
-  if (waiting && tries < 10) setTimeout(() => viewDone(no, tries + 1), 3000);
-  const ST = { paid: '已付', awaiting_atm: '等待轉帳', pending: '確認中', failed: '沒有成功', unpaid: '還沒付' };
-  const rows = [['訂單編號', o.no, 1], ['型號', m ? m.card : o.item]];
+  const waiting = !o.cancel && (o.status === 'pending' || (dep && o.status === 'paid' && b.status === 'pending'));
+  // 綠界說這筆還沒付（停在銀行頁、沒送出）：不用等滿 30 秒
+  const unpaid = waiting && tries >= 3 && ['3d', 'unsent', 'wait'].includes(o.state);
+  const polling = waiting && !unpaid && tries < 10;
+  if (polling) setTimeout(() => { if (location.hash === '#/done/' + no) viewDone(no, tries + 1); }, 3000);
+  else if (tries === 0 && (o.status === 'awaiting_atm' || (dep && b.status === 'awaiting_atm'))) setTimeout(() => { if (location.hash === '#/done/' + no) viewDone(no, 1); }, 0);
+  const ST = { paid: '已付', awaiting_atm: '等待轉帳', pending: unpaid ? '還沒付' : '確認中', failed: '沒有成功', unpaid: '還沒付' };
+  const rows = [['訂單編號', o.no, 2], ['型號', m ? m.card : o.item]];
   if (dep) rows.push(['總價', nt(o.total), 1], ['訂金', `${nt(o.amount)}・${ST[o.status] || o.status}`], ['尾款', `${nt(b.amount)}・${ST[b.status] || b.status}`]);
   else rows.push(['付款方式', o.applePay ? 'Apple Pay' : payName(o.pay)], ['金額', nt(o.amount), 1]);
+  if (o.ship) rows.push(['寄送', o.ship.by], ['查件單號', o.ship.no, 1]);
   (o.invoices || []).forEach(x => rows.push([`${x.what}發票`, x.no, 1]));
-  const box = `<div class="box">${rows.map(r => `<div><span>${r[0]}</span><span${r[2] ? ' class="wide"' : ''}>${esc(r[1])}</span></div>`).join('')}</div>`;
+  const box = `<div class="box">${rows.map(r => `<div><span>${r[0]}</span><span${r[2] ? ` class="wide${r[2] === 2 ? '-no' : ''}"` : ''}>${esc(r[1])}</span></div>`).join('')}</div>`;
   const test = o.test ? '<p class="testnote">這是綠界測試環境，沒有真的扣款。</p>' : '';
   const ok = `<div class="ok">${ICON.check}</div>`;
   const what = dep ? '訂金' : '';
+  const retry = `<a class="btn" href="#/order/${esc(o.model)}">再試一次</a>`;
+  const again1 = `<button class="btn" id="again">再查一次</button>`;
+  const hold = '還沒收到付款結果，先不要再付一次。過幾分鐘再打開這頁，或 Email 給我們。';
   let head, body = '', balForm = '', action = '<a class="btn" href="#/list">回麥克風列表</a>';
-  if (o.status === 'awaiting_atm') {
+  if (o.cancel) {
+    head = '<h1>訂單已取消並退款</h1>';
+    body = `<p>付過的錢全額退還。${o.pay === 'atm' ? '' : '信用卡退款會退回原卡，入帳時間依發卡銀行。'}</p>`;
+  } else if (o.status === 'awaiting_atm' && atmExpired(o.atm)) {
+    head = '<h1>轉帳期限過了</h1>';
+    body = '<p>這個轉帳帳號已經失效，請不要再轉帳。<br>還想買的話，重新下單就好。</p>';
+    action = retry.replace('再試一次', '重新下單');
+  } else if (o.status === 'awaiting_atm') {
     head = `<h1>請在期限內轉帳${what}</h1>`;
     body = atmBox(o.atm, o.amount) + '<p>轉帳完成後會寄確認信給你，<br>這個帳號只給這筆訂單用。</p>';
   } else if (o.status === 'failed') {
     head = `<h1>${what}付款沒有成功</h1>`;
-    body = `<p>${o.failMsg ? esc(o.failMsg) + '<br>' : ''}沒有扣款，可以再試一次。</p>`;
-    action = `<a class="btn" href="#/order/${esc(o.model)}">再試一次</a>`;
+    body = `<p>${o.failMsg ? esc(o.failMsg) + '。<br>' : ''}沒有扣款，可以再試一次。</p>`;
+    action = retry;
   } else if (o.status !== 'paid') {
-    head = '<h1>正在確認付款結果</h1>';
-    body = `<p>${tries < 10 ? '綠界還在處理，請稍候幾秒。' : '還沒收到付款結果。如果你已經付款，請稍後再打開這頁。'}</p>`;
-    action = `<button class="btn" id="again">重新整理</button>`;
+    head = unpaid ? `<h1>${what}還沒有付款</h1>` : '<h1>正在確認付款結果</h1>';
+    body = `<p>${unpaid ? '這筆沒有付完，沒有扣款，可以再試一次。' : polling ? '正在跟綠界確認，請稍候幾秒。' : hold}</p>`;
+    action = unpaid ? retry : polling ? '' : again1;
+  } else if (o.ship) {
+    head = ok + '<h1>已經寄出</h1>';
+    body = `<p>${esc(o.ship.by)}正在送到你家。${o.ship.by === 'FedEx' ? '<br>海關會傳 EZ WAY 實名認證簡訊給你，請按確認。' : ''}<br>建議開箱時錄影，運送中撞壞可以馬上換新。</p>`;
   } else if (!dep) {
     head = ok + '<h1>付款完成</h1>';
-    body = `<p>${m && m.stock ? '2 個工作天內用黑貓宅急便寄出，寄出時會 Email 通知你。' : `我們會向美國原廠叫貨，約 ${ORDER_WEEKS} 週用 FedEx 寄到你家。`}<br>確認信和電子發票會寄到你的 Email。</p>`;
+    body = `<p>${m && m.stock ? '2 個工作天內用黑貓宅急便寄出，寄出時會 Email 通知你。' : `我們會向美國原廠叫貨，約 ${ORDER_WEEKS} 週用 FedEx 寄出。`}<br>確認信和電子發票會寄到你的 Email。</p>`;
   } else if (b.status === 'paid') {
     head = ok + '<h1>全部付清</h1>';
-    body = '<p>訂金和尾款都收到了，原廠會用 FedEx 直接寄到你家。<br>海關會傳 EZ WAY 實名認證簡訊給你，請按確認。</p>';
-  } else if (b.status === 'pending' && tries < 10) {
+    body = '<p>訂金和尾款都收到了，原廠會用 FedEx 直接寄到你家，寄出時會 Email 通知你。<br>海關會傳 EZ WAY 實名認證簡訊給你，請按確認。</p>';
+  } else if (b.status === 'pending' && !unpaid) {
     head = '<h1>正在確認尾款</h1>';
-    body = '<p>綠界還在處理，請稍候幾秒。</p>';
-    action = `<button class="btn" id="again">重新整理</button>`;
+    body = `<p>${polling ? '正在跟綠界確認，請稍候幾秒。' : hold}</p>`;
+    action = polling ? '' : again1;
   } else if (b.status === 'awaiting_atm' && !atmExpired(b.atm)) {
     head = '<h1>請在期限內轉帳尾款</h1>';
     body = atmBox(b.atm, b.amount) + '<p>轉帳完成後會寄確認信給你，<br>這個帳號只給這筆尾款用。</p>';
   } else {
     // 訂金已付、尾款還沒付（或上次沒成功、轉帳期限過了）
-    head = ok + '<h1>訂金付款完成</h1>';
-    body = `<p>我們會向美國原廠叫貨，約 ${ORDER_WEEKS} 週做好。<br>原廠寄出前會 Email 通知你，7 天內付清尾款，就用 FedEx 直接寄到你家。</p>`;
-    const note = b.status === 'pending' ? '還沒收到尾款結果。如果剛才沒有完成付款，可以重新付；如果已經付了，請不要重付，稍後再打開這頁。'
+    head = b.due ? '<h1>麥克風做好了，請付尾款</h1>' : ok + '<h1>訂金付款完成</h1>';
+    body = b.due ? `<p>請在 ${esc(b.due.by)} 前付清尾款，<br>付清後原廠就用 FedEx 直接寄到你家。</p>`
+      : `<p>我們會向美國原廠叫貨，約 ${ORDER_WEEKS} 週從美國寄出。<br>原廠寄出前會 Email 通知你，7 天內付清尾款，就用 FedEx 直接寄到你家。</p>`;
+    const note = b.status === 'pending' ? '上次尾款沒有付完，沒有扣款，可以重新付。'
       : b.status === 'awaiting_atm' ? '上次的轉帳期限已經過了，請重新選擇付款方式。'
       : b.failMsg ? `上次尾款沒有成功（${esc(b.failMsg)}），沒有扣款。` : '';
     balForm = `<div class="balpay">
@@ -458,12 +516,16 @@ async function viewDone(no, tries = 0) {
       ${note ? `<p class="err">${note}</p>` : ''}
       <div class="radios">${payRadios(b.amount, 'card')}</div>
       <button class="btn" id="payBal">付尾款 ${nt(b.amount)}</button>
-      <p>可以現在付，也可以等寄出通知再回來這頁付。</p>
+      ${b.due ? '' : '<p>可以現在付，也可以等寄出通知再回來這頁付。</p>'}
     </div>`;
   }
   if (balForm) action = action.replace('class="btn"', 'class="btn ghost"');
   app.innerHTML = `<div class="page done">${head}${body}${box}${balForm}${test}${action}</div>`;
   const again = document.getElementById('again'); if (again) again.onclick = () => viewDone(no, 0);
+  app.querySelectorAll('.copy').forEach(c => c.onclick = async () => {
+    let done = false; try { await navigator.clipboard.writeText(c.dataset.copy); done = true; } catch {}
+    c.textContent = done ? '已複製' : COPY_FAIL; setTimeout(() => { c.textContent = '複製帳號'; }, 2000);
+  });
   const payBal = document.getElementById('payBal');
   if (payBal) {
     let pay = 'card';
@@ -477,7 +539,8 @@ async function viewDone(no, tries = 0) {
       EcpayPaysheet.start({
         email: (store.get('buyer', {}).email || ''), item: (m ? m.card : o.item) + ' 尾款', amount: b.amount, subLabel: '尾款',
         extra: { kind: 'balance', parent: o.no }, back: location.origin + location.pathname,
-        onPaid: () => viewDone(o.no, 0),
+        onPaid: () => viewDone(o.no, 0), onUnknown: () => viewDone(o.no, 0),
+        onRefuse: r => { askBox(r.title || '現在不能付尾款', r.message, '知道了').then(() => viewDone(o.no, 0)); return true; },
       }).finally(() => { payBal.disabled = false; payBal.textContent = payBal.dataset.text; });
     };
   }
@@ -494,7 +557,6 @@ function viewListen() {
 }
 const LINKS = {
   taiwan: [
-    ['Website', 'rabpit-audio.com', 'https://www.rabpit-audio.com/'],
     ['Instagram', '@vanguard_taiwanofficial', 'https://www.instagram.com/vanguard_taiwanofficial/'],
     ['Facebook', 'Vanguard Audio Lab Taiwan', 'https://www.facebook.com/Vanguardaudiolabtaiwan'],
   ],
@@ -518,7 +580,7 @@ function viewContact() {
       ].map(ext).join('')}</div></div>
     <div class="sec"><div class="label">VANGUARD TAIWAN</div><p class="note">Official distributor · Rabpit Audio</p>
       <div class="contact-list">${LINKS.taiwan.map(ext).join('')}</div></div>
-    <div class="sec"><div class="label">VANGUARD AUDIO LABS</div><p class="note">Made in California, USA</p>
+    <div class="sec"><div class="label">VANGUARD AUDIO LABS</div><p class="note">Made in USA · Portland, Oregon &amp; Hatfield, Pennsylvania</p>
       <div class="contact-list">${LINKS.usa.map(ext).join('')}</div></div>
     ${orders.length ? `<div class="sec"><div class="label">MY ORDERS</div><div class="contact-list">
       ${orders.map(x => go1('#/done/' + esc(x.no), esc(byId(x.model) ? byId(x.model).card : x.model), esc(x.no))).join('')}
@@ -558,19 +620,19 @@ function viewTerms() {
 
   <h2>3. 現貨、叫貨與寄送</h2>
   <ul><li>現貨：${MODELS.filter(x => x.stock).map(x => esc(x.card)).join('、')}。付款後 2 個工作天內（不含週末、國定假日），用黑貓宅急便寄到你填的地址。寄出時會 Email 通知你。</li>
-  <li>向原廠叫貨：${MODELS.filter(x => !x.stock).map(x => esc(x.card)).join('、')}。收到訂金後我們向美國原廠下單，約 ${ORDER_WEEKS} 週做好，由原廠用 FedEx 直接寄到你家。</li>
+  <li>向原廠叫貨：${MODELS.filter(x => !x.stock).map(x => esc(x.card)).join('、')}。收到訂金後我們向美國原廠下單，約 ${ORDER_WEEKS} 週從美國寄出，由原廠用 FedEx 直接寄到你家。</li>
   <li>FedEx 從美國寄來時，海關會依規定請收件人用「EZ WAY 易利委」App 做實名認證，請跟著簡訊按確認，不然包裹會卡在海關。關稅和運費由我們負擔。</li>
   <li>付訂金後超過 ${ORDER_WEEKS} 週還沒寄出，或原廠、海關延遲，我們會主動通知你；你可以選擇繼續等，或取消並全額退款。</li>
   <li>商品寄出時都有保價。收到時請當著送貨員或開箱時錄影；外箱或商品有撞壞，請在收到後 24 小時內傳照片或影片給我們，我們跟物流求償，直接換新給你。</li></ul>
 
   <h2>4. 付款方式</h2>
-  <ul><li>透過綠界科技付款：信用卡一次付清，或 ATM 轉帳。不提供分期。</li>
-  <li>卡號是在綠界的頁面輸入，我們看不到、也不會保存你的卡號。</li>
-  <li>ATM 單筆上限 NT$200,000，超過只能用信用卡。轉帳帳號 3 天內有效，每筆訂單一個帳號。</li></ul>
+  <ul><li>透過綠界科技付款：信用卡一次付清、Apple Pay，或 ATM 轉帳。不提供分期。</li>
+  <li>卡號是在 App 裡綠界提供的欄位輸入，直接送到綠界加密。我們看不到、也不會保存你的卡號。</li>
+  <li>ATM 單筆上限 ${nt(ATM_MAX)}，超過只能用信用卡或 Apple Pay。轉帳帳號 3 天內有效，每筆訂單一個帳號。</li></ul>
 
   <h2>5. 訂金與尾款（向原廠叫貨的型號）</h2>
-  <ul><li>目前是 ${MODELS.filter(depositOf).map(x => `${esc(x.card)}（總價 ${nt(x.price)}，訂金 ${nt(depositOf(x))}）`).join('、')}。</li>
-  <li>這些型號要向美國原廠叫貨，原廠售出不退，所以下單時先付總價 30% 訂金。</li>
+  <ul><li>目前是 ${MODELS.filter(depositOf).map(x => `${esc(x.card)}（總價 ${nt(x.price)}，訂金 ${pct(x)}＝${nt(depositOf(x))}，尾款 ${nt(x.price - depositOf(x))}）`).join('、')}。</li>
+  <li>這些型號要向美國原廠叫貨，原廠售出不退，所以下單時先付訂金。</li>
   <li>付訂金後 ${CANCEL_HOURS} 小時內，你可以取消，訂金全額退還。超過 ${CANCEL_HOURS} 小時，我們就向原廠下單；之後因個人因素取消，訂金不退。</li>
   <li>超過 ${ORDER_WEEKS} 週還沒寄出，或原廠、海關延遲（見第 3 條），你可以取消，訂金全額退還。</li>
   <li>原廠做好、寄出前我們會用 Email 通知你，請在通知後 7 天內付清尾款，付清後原廠用 FedEx 寄出。尾款也可以提早付。</li>
@@ -629,14 +691,14 @@ function viewPrivacy() {
   <h2>4. 會給誰（只給完成訂單需要的）</h2>
   <ul><li>綠界科技：處理付款。</li>
   <li>物流公司（${esc(SELLER.courier)}）：寄送商品，只給姓名、電話、地址。向原廠叫貨的型號，也會給美國原廠同樣的寄件資料，由原廠寄出。</li>
-  <li>Email 寄送服務（Resend）：寄訂單確認信。</li>
+  <li>Email 寄送服務（Resend）：寄訂單確認、付尾款和寄出通知。</li>
   <li>綠界科技電子發票：開立發票（統一編號、手機條碼也只用在這裡）。</li>
   <li>Cloudflare：存放訂單資料的伺服器，可能位在台灣以外的地區。</li>
   <li>法律要求時（例如法院、檢察機關依法調取）。</li></ul>
 
   <h2>5. 保存多久</h2>
-  <ul><li>訂單和帳務資料依商業會計法保存 5 年，期滿後刪除。</li>
-  <li>沒有成立的訂單（沒付款、取消），我們在 6 個月內刪除。</li></ul>
+  <ul><li>訂單和帳務資料依商業會計法，從年度結束算起保存 5 年，期滿自動刪除。</li>
+  <li>沒有付款的訂單，6 個月後自動刪除。</li></ul>
 
   <h2>6. 你的權利</h2>
   <p>依個人資料保護法第 3 條，你隨時可以要求：</p>
@@ -645,14 +707,14 @@ function viewPrivacy() {
   <li>補充或更正。</li>
   <li>停止收集、處理或利用。</li>
   <li>刪除。</li></ul>
-  <p>用 Email（${todo(SELLER.email)}）或 Instagram 私訊告訴我們，附上訂單編號。查詢、閱覽、複本在 15 天內處理；更正、停止、刪除在 30 天內處理。需要延長時會先告訴你原因，最多再延 15 天或 30 天。</p>
+  <p>用 Email（${todo(SELLER.email)}）告訴我們，附上訂單編號。查詢、閱覽、複本在 15 天內處理；更正、停止、刪除在 30 天內處理。需要延長時會先告訴你原因，最多再延 15 天或 30 天。</p>
   <p>法律規定要保存的資料（例如帳務、發票），在保存期間內無法刪除，但我們會停止其他用途。</p>
 
   <h2>7. 不提供資料會怎樣</h2>
   <p>你可以不提供，但我們就無法完成訂單、寄送和開發票。</p>
 
   <h2>8. 這支手機上存了什麼</h2>
-  <ul><li>為了下次不用重填，這個 App 會在你的手機存：姓名、電話、地址、Email、收藏的型號、訂單編號。</li>
+  <ul><li>為了下次不用重填，這個 App 會在你的手機存：姓名、電話、地址、Email、發票資料、收藏的型號、訂單編號，和最後一次付款的明細（不含卡號）。</li>
   <li>這些只存在你的手機，按下面的按鈕就能全部清掉。</li>
   <li>App 沒有廣告追蹤或分析工具。字型由 Google Fonts 載入，Google 會看到你的連線位址。</li></ul>
   <button class="btn ghost" id="wipe">清除這支手機上的資料</button>
@@ -667,7 +729,7 @@ function viewPrivacy() {
   `);
   document.getElementById('wipe').onclick = () => {
     if (!confirm('要清除這支手機上的姓名、電話、地址、Email、收藏和訂單編號嗎？\n（不會取消你的訂單）')) return;
-    Object.keys(localStorage).filter(k => k.startsWith('vg_')).forEach(k => localStorage.removeItem(k));
+    Object.keys(localStorage).filter(k => k.startsWith('vg_') || k.startsWith('ecpg:')).forEach(k => localStorage.removeItem(k));
     Object.keys(sessionStorage).filter(k => k.startsWith('vg_')).forEach(k => sessionStorage.removeItem(k));
     const b = document.getElementById('wipe'); b.textContent = '已清除'; b.disabled = true;
   };
@@ -754,8 +816,37 @@ function fitBottomBar() {
   if (window.ResizeObserver) { barObs = new ResizeObserver(fit); barObs.observe(bar); }
 }
 window.addEventListener('hashchange', () => { depth++; route(); });
+// 信用卡 3D 驗證完回到 App（網址帶 ?ecpg_no=…）：直接打開那筆訂單的完成頁，由完成頁確認結果。
+// 中間墊一頁列表：付完按「上一頁」會回到列表，不會退回銀行頁（那頁會說「交易失敗，請重新下單」，害人再付一次）
+const bankBack = EcpayPaysheet.takeReturn();
+if (bankBack) {
+  const u = location.pathname + location.search;
+  const here = u + '#/done/' + bankBack.no;
+  const pad = () => { history.replaceState(null, '', u + '#/list'); history.pushState(null, '', here); depth = 1; };
+  pad();
+  // iPhone Safari 會跳過「客人沒碰過畫面」時加的那一頁，所以第一次碰畫面時再墊一次
+  const touched = e => {
+    if (navigator.userActivation && !navigator.userActivation.isActive) return;
+    ['touchend', 'click', 'keydown'].forEach(t => window.removeEventListener(t, touched, true));
+    if (location.hash === '#/done/' + bankBack.no) pad();
+  };
+  ['touchend', 'click', 'keydown'].forEach(t => window.addEventListener(t, touched, true));
+}
 route();
-// 信用卡 3D 驗證完回到 App（網址帶 ?ecpg_no=…）：查結果，成功或失敗都打開那筆訂單的完成頁
-EcpayPaysheet.resume({ onPaid: info => go('#/done/' + info.no, true), onFail: info => go('#/done/' + info.no, true) });
-// 從銀行 3D 頁按「返回」回來：面板已經收掉，按鈕恢復，提示還沒扣款
-window.addEventListener('ecpaypaysheet:back', () => EcpayPaysheet.banner('付款沒有完成，還沒扣款。可以再按一次付款。'));
+// 去了銀行頁、沒有走完就回來（按返回，或關掉 App 之後再打開）：先問綠界這筆付了沒，再告訴客人可不可以再付
+async function afterBank(no) {
+  if (!no || location.hash === '#/done/' + no) return;
+  EcpayPaysheet.banner('正在確認剛才那筆付款…');
+  const x = await EcpayPaysheet.settle(no, 2);
+  if (x.state === 'none') return EcpayPaysheet.banner('剛才的付款沒有完成，沒有扣款。可以再付一次。');
+  if (document.getElementById('ecpg-sheet')) EcpayPaysheet.closeSheet();
+  go('#/done/' + no);
+}
+window.addEventListener('ecpaypaysheet:back', e => afterBank(e.detail && e.detail.no));
+if (!bankBack) afterBank(EcpayPaysheet.takeLeft());
+// 現貨賣完的型號
+fetch(API + '/stock', { cache: 'no-store' }).then(r => r.json()).then(r => {
+  (r.soldOut || []).forEach(id => SOLD.add(id));
+  const [, a, b] = location.hash.split('/');
+  if (SOLD.size && (a === 'list' || ((a === 'p' || a === 'order') && SOLD.has(b)))) route();
+}).catch(() => {});
