@@ -22,18 +22,20 @@
 
 const MODELS = {
   // stock：台灣現貨（付全額、2 個工作天內黑貓寄出）；deposit：向美國原廠叫貨，先付總價的幾成訂金，約 2 週 FedEx 直送
+  // ask：先用 Email 詢問，不能直接下單（CÉON 2026-12-25：先賣現貨）。訂金程式都留著，要恢復時 App 和這裡的 ask 一起拿掉
+  // boxes：分幾箱寄。黑貓一件最多報值 5 萬，V1S 要分兩箱
   // V24 訂金 40%（CÉON 2026-12-24）：綠界刷卡單筆最多 NT$199,999，付 30% 的話尾款會超過
   V13: { name: 'Vanguard V13 GEN2', price: 42800, stock: true },
-  V24: { name: 'Vanguard V24', price: 308900, deposit: 0.4 },
-  V14: { name: 'Vanguard V14', price: 173900, deposit: 0.3 },
-  V1S: { name: 'Vanguard V1S + LOLLI GEN2', price: 69900, stock: true, unit: '組' },
+  V24: { name: 'Vanguard V24', price: 308900, deposit: 0.4, ask: true },
+  V14: { name: 'Vanguard V14', price: 173900, deposit: 0.3, ask: true },
+  V1S: { name: 'Vanguard V1S + LOLLI GEN2', price: 69900, stock: true, unit: '組', boxes: 2 },
   V1: { name: 'Vanguard V1 + LOLLI GEN2', price: 36900, stock: true },
 };
 const ATM_EXPIRE_DAYS = 3;
 const ATM_MAX = 49999; // 綠界 ATM 單筆上限（正式環境）
 const BALANCE_DAYS = 7; // 通知後幾天內付尾款
 // 購買須知／隱私權政策的版本（App 送出時要帶同一個版本，代表買家同意的是這一版）
-const TERMS_VERSION = '2026-12-24';
+const TERMS_VERSION = '2026-12-25';
 
 /* ---------- 綠界 ---------- */
 function ecpayConfig(env) {
@@ -293,6 +295,8 @@ async function createOrder(env, f, pay, ctx) {
   const addr = String(f.addr || '').trim().slice(0, 120), email = String(f.email || '').trim().toLowerCase().slice(0, 120);
   const no1 = (status, title, message, x) => ({ err: { status, title, message, ...x } });
   if (!m) return no1(404, '找不到型號', '找不到這個型號，請回 App 重新選擇。', { to: '#/list' });
+  // OPEN_ASK 只給本機測試訂金用（綠界測試環境才有效），正式後台設了也沒用
+  if (m.ask && !(env.OPEN_ASK === '1' && !ecpayConfig(env).prod)) return no1(409, '請先用 Email 詢問', `${m.name} 現在先用 Email 詢問，不能直接下單。` + NOT_CHARGED, { to: '#/p/' + f.model });
   if (!name || !/^09\d{8}$/.test(phone) || addr.length < 6 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return no1(400, '資料不完整', '收件資料不完整，請回 App 重新填寫。' + NOT_CHARGED);
   if (f.agree !== TERMS_VERSION) return no1(400, '請先同意購買須知', '請先勾選同意「購買須知」與「隱私權政策」。如果已經勾了，請重新整理 App 再試一次。' + NOT_CHARGED);
   const invReq = invClean(f);
@@ -300,9 +304,9 @@ async function createOrder(env, f, pay, ctx) {
   const deposit = depositOf(m), charge = deposit || m.price;
   if (pay === 'atm' && charge > ATM_MAX) return no1(400, '請改用信用卡', '這筆金額超過 ATM 轉帳上限，請改用信用卡。' + NOT_CHARGED);
   if (!cfgReady(env)) return no1(503, '金流尚未設定', '付款還沒開通，請稍後再試。' + NOT_CHARGED);
-  if (m.stock) { const left = await stockLeft(env, f.model); if (left !== null && left <= 0) return no1(409, '現貨賣完了', '這個型號的現貨賣完了。' + NOT_CHARGED, { soldOut: true }); }
   const bk = await buyerKey(email, phone, f.model);
-  const recent = await recentOrders(env, bk);
+  const [left, recent] = await Promise.all([m.stock ? stockLeft(env, f.model) : null, recentOrders(env, bk)]);
+  if (left !== null && left <= 0) return no1(409, '現貨賣完了', '這個型號的現貨賣完了。' + NOT_CHARGED, { soldOut: true });
   if (f.again !== '1') {
     // 上一筆可能其實付成功了、只是通知還沒到：先問綠界
     const last = recent.find(o => o.status === 'pending'); if (last) { const c = await checkTrade(env, last, ctx, 6e3); if (c.t) recent.splice(recent.indexOf(last), 1, c.t); }
@@ -319,8 +323,7 @@ async function createOrder(env, f, pay, ctx) {
   };
   if (f.again === '1') t.again = true;
   if (deposit) t.balance = { amount: m.price - deposit, status: 'unpaid' };
-  await putOrder(env, t);
-  await kvPut(env, bk, JSON.stringify([t.no, ...recent.map(o => o.no)].slice(0, 5)), { expirationTtl: 3 * 86400 });
+  await Promise.all([putOrder(env, t), kvPut(env, bk, JSON.stringify([t.no, ...recent.map(o => o.no)].slice(0, 5)), { expirationTtl: 3 * 86400 })]);
   return { t, itemName: `${m.name}${deposit ? ' 訂金' : ''} x1` };
 }
 async function handleCheckout(request, env, url, ctx) {
@@ -647,6 +650,8 @@ async function allOrders(env, showAll) {
   return (await Promise.all(pick.map(k => getOrder(env, k.name.slice(6))))).filter(o => o && o.kind !== 'balance' && (showAll || o.status === 'paid' || o.status === 'awaiting_atm'))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
+// 黑貓：超過 2 萬要用「報值宅急便」，一件最多報 5 萬，所以貴的分箱
+const packNote = o => { const m = MODELS[o.model]; if (!m || !m.stock) return ''; const n = m.boxes || 1; return `${n > 1 ? `分 ${n} 箱寄，` : ''}用黑貓「報值宅急便」，${n > 1 ? '每箱' : ''}報值 ${nt(Math.ceil((o.total || o.amount) / n))}`; };
 const MAIL_NAME = { paid: '付款確認信', balance: '尾款確認信', atm: '轉帳資訊信', due: '付尾款通知', ship: '寄出通知', cancel: '取消／退款通知' };
 async function handleAdmin(request, env, url) {
   if (!await isAdmin(request, env)) return loginPage('');
@@ -665,10 +670,11 @@ async function handleAdmin(request, env, url) {
     };
     const mails = (await Promise.all(Object.keys(MAIL_NAME).map(async k => { let r = null; try { r = JSON.parse((await env.ORDERS.get(`mail:${o.no}:${k}`)) || 'null'); } catch {} return r && { k, ...r }; }))).filter(Boolean);
     const inv = (o.status === 'paid' ? await invLine(o.no, o.kind === 'deposit' ? '訂金' : '') : '') + (o.balance && o.balance.status === 'paid' ? await invLine(o.balance.no, '尾款') : '');
-    const btns = [];
+    const btns = [], boxes = (MODELS[o.model] && MODELS[o.model].boxes) || 1, nos = o.ship ? String(o.ship.no).split('、') : [];
+    const track = Array.from({ length: boxes }, (_, i) => `<input name="track${i ? i + 1 : ''}" ${i ? '' : 'required '}placeholder="${boxes > 1 ? `第 ${i + 1} 箱` : ''}${stock ? '黑貓' : 'FedEx '}單號" value="${esc(nos[i] || '')}"${boxes > 1 ? ' style="width:190px"' : ''}>`).join('');
     if (o.status === 'paid' && !o.cancel) {
       if (o.balance && o.balance.status !== 'paid') btns.push(act(o.no, 'due', o.balance.due ? '再通知一次付尾款' : '原廠做好了，通知付尾款', `會寄 Email 請客人 ${BALANCE_DAYS} 天內付尾款，確定？`, '', !o.balance.due));
-      if (full) btns.push(act(o.no, 'ship', o.ship ? '改單號，再寄一次通知' : '已寄出，通知客人', '會寄 Email 給客人，單號確認過了嗎？', `<input name="track" required placeholder="${stock ? '黑貓' : 'FedEx'}單號" value="${esc((o.ship && o.ship.no) || '')}">`, !o.ship));
+      if (full) btns.push(act(o.no, 'ship', o.ship ? '改單號，再寄一次通知' : '已寄出，通知客人', '會寄 Email 給客人，單號確認過了嗎？', track, !o.ship));
       btns.push(act(o.no, 'cancel', '取消並退款', '這裡只記錄和寄信，退刷要到綠界後台做。綠界已經退好了嗎？'));
     } else if (o.status !== 'paid' && !o.cancel) btns.push(act(o.no, 'check', '問綠界付了沒', ''));
     if (o.flag) btns.push(act(o.no, 'unflag', '這件事處理好了', ''));
@@ -678,6 +684,7 @@ async function handleAdmin(request, env, url) {
       ${o.cancel ? `<div class="bad"><b>已取消並退款</b> ${tm(o.cancel.at)}</div>` : ''}${o.ship ? `<div class="ok"><b>已寄出</b> ${tm(o.ship.at)}・${esc(o.ship.by)} ${esc(o.ship.no)}</div>` : ''}
       ${inv}${o.invReq && o.invReq.t !== 'mail' ? `<div class="g">${{ bar: '手機條碼 ', ubn: '統編 ', love: '捐贈 ' }[o.invReq.t]}${esc(o.invReq.v)}${o.invReq.n ? ' ' + esc(o.invReq.n) : ''}</div>` : ''}
       <div style="margin-top:8px">${esc(o.name)}　${esc(o.phone)}<br>${esc(o.email)}<br>${esc(o.addr)}</div>
+      ${full && stock && !o.ship && !o.cancel ? `<div><b>${packNote(o)}</b></div>` : ''}
       ${mails.map(m => `<div>${MAIL_NAME[m.k]} ${m.ok ? `<span class="ok">寄了 ${tm(m.at)}</span>` : `<b class="bad">沒寄出：${esc(m.err)}</b>`} ${act(o.no, 'mail', '重寄', '再寄一次給客人？', `<input type="hidden" name="kind" value="${m.k}">`)}</div>`).join('')}
       <div class="b">${btns.join('')}</div></div>`;
   };
@@ -719,8 +726,9 @@ async function handleAdminDo(request, env, url) {
     return say('完成', '已記錄通知付尾款' + mailed(await mailBuyer(env, o, 'due', true)) + '。');
   }
   if (f.act === 'ship') {
-    const track = String(f.track || '').trim().slice(0, 40);
-    if (!/^[0-9A-Za-z-]{6,40}$/.test(track)) return say('沒有成功', '單號請填 6 碼以上的數字或英文。');
+    const nos = [f.track, f.track2].map(x => String(x || '').trim().slice(0, 40)).filter(Boolean), track = nos.join('、');
+    if (!nos.length || nos.some(x => !/^[0-9A-Za-z-]{6,40}$/.test(x))) return say('沒有成功', '單號請填 6 碼以上的數字或英文。');
+    if (new Set(nos).size < nos.length) return say('沒有成功', '兩箱的單號一樣，請再看一次。');
     if (o.balance && o.balance.status !== 'paid') return say('沒有成功', '尾款還沒付清，不能寄出。');
     o.ship = { at: now, by: MODELS[o.model] && MODELS[o.model].stock ? '黑貓宅急便' : 'FedEx', no: track }; await putOrder(env, o);
     return say('完成', '已記錄寄出' + mailed(await mailBuyer(env, o, 'ship', true)) + '。');
@@ -764,11 +772,12 @@ const nt = n => 'NT$' + Number(n).toLocaleString('en-US');
 const orderInfo = o => `訂單編號：<b>${esc(o.no)}</b><br>型號：${esc(o.item)}<br>商品總價：${nt(o.total || o.amount)}`;
 function buyerMail(o, kind) { // 每一封給客人的信：[主旨, 內容]
   const link = `${o.back}#/done/${o.no}`, a = `<a href="${esc(link)}">${esc(link)}</a>`, stock = !!(MODELS[o.model] && MODELS[o.model].stock), b = o.balance;
+  const two = o.ship ? String(o.ship.no).includes('、') : !!(MODELS[o.model] && MODELS[o.model].boxes === 2); // 分兩箱寄（V1S）
   if (kind === 'paid' && o.kind === 'deposit') return ['訂金付款完成', `我們收到您的訂金 ${nt(o.amount)} 了，會向美國原廠叫貨，約 2 週從美國寄出。<br>原廠寄出前會再 Email 通知您，請在通知後 ${BALANCE_DAYS} 天內付清尾款 ${nt(b.amount)}，付清後原廠用 FedEx 直接寄到您家。付尾款在這裡：${a}<br>FedEx 從美國寄來時，海關會傳 EZ WAY 實名認證簡訊給您，請按確認；關稅和運費由我們負擔。<br>付訂金後 24 小時內可以取消並全額退款；之後已向原廠下單，因個人因素取消，訂金不退。超過 2 週還沒寄出或原廠延遲，可以取消並全額退款。`];
-  if (kind === 'paid') return ['付款完成', `我們收到您的付款 ${nt(o.amount)} 了。${stock ? '這是台灣現貨，會在 2 個工作天內用黑貓宅急便寄出，寄出時會再 Email 給您單號。<br>建議開箱時錄影；運送中撞壞，請在收到後 24 小時內傳照片給我們，我們直接換新。' : '會向美國原廠叫貨，約 2 週用 FedEx 寄出。海關會傳 EZ WAY 實名認證簡訊給您，請按確認。'}<br>查訂單：${a}`];
+  if (kind === 'paid') return ['付款完成', `我們收到您的付款 ${nt(o.amount)} 了。${stock ? `這是台灣現貨，會在 2 個工作天內用黑貓宅急便${two ? '分兩箱' : ''}寄出，寄出時會再 Email 給您單號。<br>建議開箱時錄影；運送中撞壞，請在收到後 24 小時內傳照片給我們，我們直接換新。` : '會向美國原廠叫貨，約 2 週用 FedEx 寄出。海關會傳 EZ WAY 實名認證簡訊給您，請按確認。'}<br>查訂單：${a}`];
   if (kind === 'balance' && b) return ['尾款付款完成', `我們收到您的尾款 ${nt(b.amount)} 了，這筆訂單已全部付清，原廠會用 FedEx 直接寄到您家，寄出時會再 Email 給您單號。<br>海關會傳 EZ WAY 實名認證簡訊給您，請按確認，包裹才不會卡在海關。`];
   if (kind === 'due' && b) return ['您的麥克風做好了，請付尾款', `原廠已經做好您的 ${esc(o.item)}，付清尾款就會用 FedEx 直接寄到您家。<br>尾款：<b>${nt(b.amount)}</b><br>請在 <b>${esc((b.due && b.due.by) || '')}</b> 前付清：${a}`];
-  if (kind === 'ship' && o.ship) return ['您的麥克風寄出了', `${esc(o.item)} 已經用${esc(o.ship.by)}寄出。<br>查件單號：<b>${esc(o.ship.no)}</b><br>${o.ship.by === 'FedEx' ? '海關會傳 EZ WAY 實名認證簡訊給您，請按確認，包裹才不會卡在海關。<br>' : ''}建議開箱時錄影；運送中撞壞，請在收到後 24 小時內傳照片給我們，我們直接換新。<br>收到隔天起 7 天內可以無條件退貨。`];
+  if (kind === 'ship' && o.ship) return ['您的麥克風寄出了', `${esc(o.item)} 已經用${esc(o.ship.by)}${two ? '分兩箱' : ''}寄出${two ? '，兩箱到的時間可能不一樣' : ''}。<br>查件單號：<b>${esc(o.ship.no)}</b><br>${o.ship.by === 'FedEx' ? '海關會傳 EZ WAY 實名認證簡訊給您，請按確認，包裹才不會卡在海關。<br>' : ''}建議開箱時錄影；運送中撞壞，請在收到後 24 小時內傳照片給我們，我們直接換新。<br>收到隔天起 7 天內可以無條件退貨。`];
   if (kind === 'cancel' && o.cancel) return ['訂單已取消並退款', `這筆訂單已經取消，付過的錢 ${nt(o.amount + (b && b.status === 'paid' ? b.amount : 0))} 全額退還。${o.pay === 'atm' ? '款項會退到您提供的帳戶。' : '信用卡退款會退回原卡，入帳時間依發卡銀行，通常會出現在這期或下一期帳單。'}`];
   return null;
 }
@@ -780,7 +789,7 @@ async function mailBuyer(env, o, kind, force) {
 const notifySeller = (env, o, todo, note, key) => sendMail(env, `${o.no}:s-${key}`, env.SELLER_EMAIL, `${todo} ${o.item} · ${o.no}`, `${note ? `<b>${esc(note)}</b><br><br>` : ''}${orderInfo(o)}<br>買家：${esc(o.name)} ${esc(o.phone)}<br>${esc(o.email)}<br>收件地址：${esc(o.addr)}`);
 async function notifyPaid(env, o, what) {
   const todo = o.flag ? '【先看提醒】' : what === 'deposit' ? '【要向原廠下單】' : what === 'balance' ? '【請原廠 FedEx 寄出】' : '【要寄貨・2 個工作天內黑貓】';
-  await Promise.all([mailBuyer(env, o, what === 'balance' ? 'balance' : 'paid'), notifySeller(env, o, todo, o.flag, what)]);
+  await Promise.all([mailBuyer(env, o, what === 'balance' ? 'balance' : 'paid'), notifySeller(env, o, todo, o.flag || packNote(o), what)]);
 }
 const notifyAtm = (env, o, t, force) => sendMail(env, `${t.no}:atm`, o.email, `Vanguard ATM 轉帳資訊 · ${o.no}`, `${esc(o.name)} 您好，<br><br>請在 <b>${esc(t.atm && t.atm.expire)}</b> 前轉帳：<br>銀行代碼：<b>${esc(t.atm && t.atm.bankCode)}</b><br>帳號：<b>${esc(t.atm && t.atm.account)}</b><br>金額：${nt(t.amount)}<br><br>轉帳完成後會再寄確認信給您。`, force);
 

@@ -212,6 +212,8 @@ img{display:block;max-width:100%}
 .ask-in p{font-size:16px;line-height:1.7;color:rgba(255,255,255,.86);margin-top:12px;overflow-wrap:anywhere}
 .ask-in .btn{width:100%;margin-top:20px}
 .ask-in .btn.ghost{margin-top:12px}
+.ask-in .mail{font-size:18px;color:#fff;margin-top:18px;-webkit-user-select:text;user-select:text}
+.ask-in .shut{display:block;margin:8px auto -8px;min-height:44px;padding:0 24px;font-size:16px;color:var(--muted)}
 .copy{display:block;margin:10px 0 0 auto;min-height:44px;padding:8px 18px;border:1px solid rgba(255,255,255,.4);border-radius:22px;font-family:var(--tc);font-size:15px}
 .done .box span:last-child{text-align:right;min-width:0;overflow-wrap:anywhere}
 .done .wide-no{font-family:var(--tc);font-size:16px;color:#fff;white-space:nowrap}

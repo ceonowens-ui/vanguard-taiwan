@@ -1,4 +1,4 @@
-// 信用卡付款面板（綠界站內付 2.0）測試：先跑本機後台（npx wrangler dev --config worker/wrangler.toml --local --port 8788），再 node worker/test/ecpg.mjs
+// 信用卡付款面板（綠界站內付 2.0）測試：先跑本機後台（npx wrangler dev --config worker/wrangler.toml --local --port 8788 --var OPEN_ASK:1），再 node worker/test/ecpg.mjs
 // 拿 Token 會真的連綠界「測試環境」（公開測試帳號，不會扣款）；付款結果用公開測試金鑰自己加密，模擬綠界送來的通知。
 import { invEncrypt, termsVersion } from '../worker.js';
 const API = process.env.API || 'http://localhost:8788', AGREE = termsVersion();

@@ -1,4 +1,5 @@
-// 金流＋發票測試：先跑本機後台（npx wrangler dev --config worker/wrangler.toml --local --port 8788），再 node worker/test/run.mjs
+// 金流＋發票測試：先跑本機後台（npx wrangler dev --config worker/wrangler.toml --local --port 8788 --var OPEN_ASK:1），再 node worker/test/run.mjs
+// OPEN_ASK：V14、V24 現在只給 Email 詢問，測訂金和尾款時才在本機打開。「真的有擋」另外用 ask.mjs 測。
 // 用的是綠界公開測試帳號，不會扣款；發票開在綠界測試環境，是假發票。
 import { checkMac, termsVersion } from '../worker.js';
 const API = process.env.API || 'http://localhost:8788', K = 'pwFHCqoQZGmho4w6', IV = 'EkRm7iFT261dpevs', AGREE = termsVersion(), ADMIN = 'local-test-admin';
@@ -121,6 +122,18 @@ await adm('/admin/do', { act: 'due', no: v2 }); s = await st(v2);
 ok('通知付尾款 → 有期限', s.balance.due && /^\d{4}\/\d\d\/\d\d$/.test(s.balance.due.by));
 await adm('/admin/do', { act: 'cancel', no: v2 }); s = await st(v2);
 ok('取消退款 → 不能再付尾款', s.cancel === 'refund' && (await raw('/checkout-balance', { no: v2, pay: 'card' })).includes('已經取消'));
+
+console.log('— V1S 分兩箱寄');
+const w = tno(await raw('/checkout', { ...buyer, model: 'V1S', pay: 'card' })); await post('/ecpay/notify', base(w, 69900));
+page = (await adm('/admin')).t;
+ok('後台寫兩箱、每箱報值 34,950', page.includes('分 2 箱寄') && page.includes('每箱報值 NT$34,950') && page.includes('name="track2"'));
+ok('V13 寫一箱報值 42,800', page.includes('用黑貓「報值宅急便」，報值 NT$42,800'));
+ok('兩箱單號一樣會擋', (await adm('/admin/do', { act: 'ship', no: w, track: '905512345671', track2: '905512345671' })).t.includes('兩箱的單號一樣'));
+ok('第二箱單號亂填會擋', (await adm('/admin/do', { act: 'ship', no: w, track: '905512345671', track2: '12' })).t.includes('單號請填') && !(await st(w)).ship);
+await adm('/admin/do', { act: 'ship', no: w, track: '905512345671', track2: '905512345672' });
+ok('兩個單號客人都看得到', (await st(w)).ship.no === '905512345671、905512345672');
+await adm('/admin/do', { act: 'ship', no: w, track: '905512345673', track2: '' });
+ok('只寄一箱、只填一個單號也可以', (await st(w)).ship.no === '905512345673');
 
 console.log('— 現貨數量');
 await adm('/admin/do', { act: 'stock', model: 'V1', n: '1' });

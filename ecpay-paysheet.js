@@ -7,6 +7,7 @@
      <script src="ecpay-paysheet.js"></script>
 
      EcpayPaysheet.start({ email, name, phone, sku, extra })   // 跟後台拿 Token → 從下面滑出付款面板（extra＝要多帶給後台的欄位）
+     EcpayPaysheet.warm("Stage" 或 "Prod")                // 先載好綠界的程式（下單頁一打開就叫），按付款時比較快
      EcpayPaysheet.takeReturn()                          // 3D 驗證回來（網址帶 ecpg_no）：拿出訂單編號並清掉網址，沒有就回 null
      EcpayPaysheet.takeLeft()                            // 去了銀行頁、沒有走完就回來：拿出那筆訂單編號
      EcpayPaysheet.settle(no)                            // 直接問綠界「這筆付了沒」→ paid／none（確定沒扣款）／unknown
@@ -19,7 +20,7 @@
 (function () {
   "use strict";
 
-  var ST = { sdk: null, init: null };
+  var ST = { p: null, server: "", at: 0 };
   var REDUCED = (function () { try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) { return false; } })();
   var LAST_KEY = "ecpg:last", PAYING_KEY = "ecpg:paying";
 
@@ -115,14 +116,15 @@
         if (p[1] !== "cc-name") p[0].setAttribute("inputmode", "numeric");
       });
     };
-    var go = function (el) { if (el && el.offsetParent !== null && document.activeElement !== el) el.focus(); };
+    // 只有游標還在剛打完的那格、下一格又是空的才跳：不會把已經去填別格的人拉回來，自動填入時也不會亂跳
+    var go = function (from, el) { if (el && el.offsetParent !== null && document.activeElement === from && !el.value) el.focus(); };
     mark();
     box.addEventListener("focusin", mark, true);
     box.addEventListener("input", function (ev) {
       var t = ev.target; mark();
       setTimeout(function () {   // 等綠界自己把空格、斜線排好再看位數
-        if (t === card() && digits(t) === 16) go(exp());
-        else if (t === exp() && digits(t) === 4) go(cvc());
+        if (t === card() && digits(t) === 16) go(t, exp());
+        else if (t === exp() && digits(t) === 4) go(t, cvc());
       }, 0);
     }, true);
   }
@@ -188,14 +190,32 @@
     var ro = sh.querySelector(".ecpg-row.on b"); return ro ? ro.textContent : (en ? "Card" : "信用卡");
   }
 
-  /* ---------- 綠界 SDK：jQuery → sdk-1.0.0.js（測試／正式各一支），同一頁只載一次 ---------- */
-  function loadSdk(server) {
-    if (ST.sdk) return ST.sdk;
-    var add = function (src) { return new Promise(function (ok, no) { var s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = function () { no(new Error("load")); }; document.head.appendChild(s); }); };
+  /* ---------- 綠界 SDK：jQuery → sdk-1.0.0.js（測試／正式各一支）→ forge → initialize（換金鑰） ----------
+     客人在填資料時就先跑（warm），按下付款時少等 1–2 秒。沒先跑或先跑失敗也沒關係，打開面板時會再跑。
+     同一份 SDK 只能 initialize 一次，第二次會出錯；所以失敗、換環境、放超過 10 分鐘（金鑰可能過期）時，整支重新載入。 */
+  function within(p, ms) { return new Promise(function (ok, no) { var tm = setTimeout(function () { no(new Error("slow")); }, ms); p.then(function (v) { clearTimeout(tm); ok(v); }, function (e) { clearTimeout(tm); no(e); }); }); }
+  function prep(server, fresh) {
+    server = server === "Prod" ? "Prod" : "Stage";
+    if (!fresh && ST.p && ST.server === server && Date.now() - ST.at < 6e5) return ST.p;
+    var add = function (src) { return new Promise(function (ok, no) { var s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = function () { s.remove(); no(new Error("load")); }; document.head.appendChild(s); }); };
     var host = server === "Prod" ? "https://ecpg.ecpay.com.tw" : "https://ecpg-stage.ecpay.com.tw";
-    ST.sdk = (window.jQuery ? Promise.resolve() : add("https://code.jquery.com/jquery-3.5.1.min.js")).then(function () { return add(host + "/Scripts/sdk-1.0.0.js?t=20210121100116"); });
-    ST.sdk.catch(function () { ST.sdk = null; });
-    return ST.sdk;
+    var p = (window.jQuery ? Promise.resolve() : add("https://code.jquery.com/jquery-3.5.1.min.js")).then(function () {
+      [].forEach.call(document.querySelectorAll('script[src*="sdk-1.0.0.js"]'), function (x) { x.remove(); });   // SDK 看頁面上第一個 script 決定要連測試還是正式
+      return add(host + "/Scripts/sdk-1.0.0.js?t=20210121100116");
+    }).then(function () { return window.forge ? null : add(host + "/Scripts/forge-0.10.0.min.js").catch(function () {}); })   // 這支沒載到，SDK 會自己再載
+      .then(function () { return new Promise(function (ok, no) { var sdk = window.ECPay; sdk.initialize(server, 0, function (err) { if (err) no(new Error("init")); else ok(sdk); }); }); });
+    p = within(p, 15000);
+    ST.p = p; ST.server = server; ST.at = Date.now();
+    p.catch(function () { if (ST.p === p) ST.p = null; });
+    return p;
+  }
+  function warm(server) { prep(server).catch(function () {}); }
+  function styled(box, then) {   // 綠界欄位的樣式檔載好才露出來，不會先閃一下沒排版的樣子
+    var t0 = Date.now();
+    (function look() {
+      var miss = [].some.call(box.querySelectorAll('link[rel="stylesheet"]'), function (l) { return !l.sheet; });
+      if (miss && Date.now() - t0 < 2000) setTimeout(look, 30); else then();
+    })();
   }
 
   /* ---------- 假資料模式：畫一份跟綠界結構一樣的欄位（不連綠界） ---------- */
@@ -276,19 +296,18 @@
 
     if (demo) { demoFields(sh.querySelector("#ECPayPayment"), o, en); setTimeout(ready, 350); }
     else {
-      loadSdk(o.server).then(function () {
-        var draw = function () {
-          window.ECPay.createPayment(o.token, en ? window.ECPay.Language.enUS : window.ECPay.Language.zhTW, function (err2) {
-            if (err2) { failLoad(); return; }
-            ready();
-          }, "V2");
-        };
-        if (ST.init === o.server) { draw(); return; }   // 綠界 SDK 同一頁只能初始化一次，第二次打開面板直接畫欄位
-        window.ECPay.initialize(o.server, 1, function (err) {
-          if (err) { failLoad(); return; }
-          ST.init = o.server; draw();
-        });
-      }).catch(failLoad);
+      var box = sh.querySelector("#ECPayPayment");
+      var draw = function (fresh) {
+        return within(prep(o.server, fresh).then(function (sdk) {
+          return new Promise(function (ok, no) {
+            if (closed) { no(new Error("closed")); return; }
+            window.ECPay = sdk;   // 一定用換過金鑰的那一份
+            window.ECPay.createPayment(o.token, en ? window.ECPay.Language.enUS : window.ECPay.Language.zhTW, function (err) { if (err) no(new Error("ui")); else ok(); }, "V2");
+          });
+        }), 15000);
+      };
+      draw(false).catch(function (e) { if (closed) throw e; return draw(true); })   // 先準備好的那份不能用了（例如金鑰過期）：重新載入再畫一次
+        .then(function () { if (!closed) styled(box, ready); }).catch(failLoad);
     }
 
     /* 綠界同一個訂單編號只能送一次。沒付成功要再試，一定要換新編號：收掉這個面板、跟後台拿新的、再打開。 */
@@ -433,5 +452,5 @@
     return box;
   }
 
-  window.EcpayPaysheet = { version: "1.1.0", start: start, open: open, takeReturn: takeReturn, takeLeft: takeLeft, settle: settle, closeSheet: function () { var sh = document.getElementById("ecpg-sheet"); if (sh && sh.__psClose) sh.__psClose(true); }, renderReceipt: renderReceipt, lastPaid: lastPaid, banner: banner };
+  window.EcpayPaysheet = { version: "1.2.0", start: start, open: open, warm: warm, takeReturn: takeReturn, takeLeft: takeLeft, settle: settle, closeSheet: function () { var sh = document.getElementById("ecpg-sheet"); if (sh && sh.__psClose) sh.__psClose(true); }, renderReceipt: renderReceipt, lastPaid: lastPaid, banner: banner };
 })();
